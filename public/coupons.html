@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>บ้านแว่นตา | ศูนย์เก็บโค้ดส่วนลด (Voucher Center)</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@300;400;500;600;700&family=Outfit:wght@400;600;700;800&family=Prompt:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/css/style.css">
+    <link rel="manifest" href="/manifest.json">
+    <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon.png">
+    <link rel="shortcut icon" href="/favicon.ico">
+    <script type="module" src="https://unpkg.com/ionicons@7.1.0/dist/ionicons/ionicons.esm.js"></script>
+    <script nomodule src="https://unpkg.com/ionicons@7.1.0/dist/ionicons/ionicons.js"></script>
+    <style>
+        .voucher-page {
+            max-width: 1020px;
+            margin: 0 auto;
+            padding: 6.2rem 1.25rem 4rem;
+        }
+        .voucher-hero {
+            text-align: center;
+            margin-bottom: 2rem;
+            padding: 2rem 1.5rem;
+            border-radius: 22px;
+            background: linear-gradient(135deg, rgba(37, 99, 235, 0.12), rgba(16, 185, 129, 0.1));
+            border: 1px solid var(--border-color);
+        }
+        .voucher-hero h1 {
+            margin: 0.4rem 0 0.5rem;
+            font-size: clamp(1.5rem, 3vw, 2.15rem);
+            font-weight: 800;
+            color: var(--text-primary);
+        }
+        .voucher-hero p {
+            margin: 0 auto 1.25rem;
+            max-width: 580px;
+            color: var(--text-secondary);
+            font-size: 0.92rem;
+            line-height: 1.55;
+        }
+        .voucher-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+            gap: 1.15rem;
+        }
+        .voucher-ticket {
+            display: flex;
+            background: var(--bg-secondary);
+            border: 1px solid var(--border-color);
+            border-radius: 16px;
+            overflow: hidden;
+            box-shadow: var(--shadow-sm);
+            transition: transform 0.2s ease, border-color 0.2s ease;
+        }
+        .voucher-ticket:hover {
+            transform: translateY(-3px);
+            border-color: var(--accent);
+        }
+        .voucher-left {
+            width: 112px;
+            flex-shrink: 0;
+            background: linear-gradient(160deg, #2563eb, #0ea5e9);
+            color: #ffffff;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 1rem 0.65rem;
+            text-align: center;
+            position: relative;
+            border-right: 2px dashed rgba(255, 255, 255, 0.35);
+        }
+        .voucher-left.fixed-type {
+            background: linear-gradient(160deg, #059669, #10b981);
+        }
+        .voucher-amount {
+            font-family: var(--font-heading);
+            font-size: 1.45rem;
+            font-weight: 800;
+            line-height: 1.1;
+        }
+        .voucher-sub {
+            font-size: 0.7rem;
+            opacity: 0.9;
+            margin-top: 4px;
+            font-weight: 600;
+        }
+        .voucher-right {
+            flex: 1;
+            padding: 1rem 1.1rem;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            gap: 0.6rem;
+        }
+        .voucher-code-pill {
+            display: inline-block;
+            font-family: monospace;
+            font-size: 0.92rem;
+            font-weight: 800;
+            letter-spacing: 0.05em;
+            padding: 2px 9px;
+            border-radius: 6px;
+            background: var(--bg-primary);
+            border: 1px solid var(--border-color);
+            color: var(--text-primary);
+        }
+        .voucher-meta {
+            font-size: 0.78rem;
+            color: var(--text-secondary);
+            line-height: 1.45;
+        }
+        .voucher-claim-btn {
+            width: 100%;
+            padding: 0.55rem 0.85rem;
+            border-radius: 10px;
+            border: none;
+            font-family: inherit;
+            font-size: 0.84rem;
+            font-weight: 700;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.35rem;
+            transition: all 0.2s ease;
+        }
+        .voucher-claim-btn.unclaimed {
+            background: #2563eb;
+            color: #ffffff;
+        }
+        .voucher-claim-btn.unclaimed:hover {
+            background: #1d4ed8;
+        }
+        .voucher-claim-btn.claimed {
+            background: rgba(16, 185, 129, 0.14);
+            color: #059669;
+            border: 1px solid rgba(16, 185, 129, 0.4);
+        }
+        [data-theme="dark"] .voucher-claim-btn.claimed {
+            color: #34d399;
+        }
+    </style>
+</head>
+<body>
+    <nav class="navbar">
+        <a href="/" class="logo">บ้านแว่นตา<span>.store</span></a>
+        <ul class="nav-links">
+            <li><a href="/">หน้าแรก</a></li>
+            <li><a href="/tryon.html">AI สแกนหน้า</a></li>
+            <li><a href="/coupons.html" class="active">เก็บโค้ดส่วนลด</a></li>
+        </ul>
+        <div class="nav-buttons">
+            <button class="btn btn-outline" id="theme-toggle-btn" onclick="toggleTheme()" style="border-radius: 50%; width: 38px; height: 38px; padding: 0; display: flex; align-items: center; justify-content: center;" title="สลับโหมดมืด-สว่าง">
+                <ion-icon id="theme-icon" name="moon-outline" style="font-size: 1.2rem;"></ion-icon>
+            </button>
+            <a href="/#catalog" class="btn btn-outline" style="border-radius: 30px; text-decoration: none;">
+                <ion-icon name="storefront-outline"></ion-icon> กลับไปช้อป
+            </a>
+        </div>
+    </nav>
+
+    <main class="voucher-page">
+        <section class="voucher-hero">
+            <span style="display:inline-flex; align-items:center; gap:5px; padding:4px 12px; border-radius:999px; background:rgba(37,99,235,0.14); color:#2563eb; font-size:0.78rem; font-weight:700;">
+                <ion-icon name="pricetag-outline"></ion-icon> VOUCHER CENTER
+            </span>
+            <h1>ศูนย์เก็บโค้ดส่วนลด บ้านแว่นตา</h1>
+            <p>กดเก็บโค้ดส่วนลดที่ต้องการไว้ได้เลย จากนั้นเปิดตะกร้าสินค้าแล้วคลิกเลือกใช้โค้ดที่เก็บไว้ได้ทันทีโดยไม่ต้องพิมพ์เอง</p>
+            <div style="display:flex; justify-content:center; gap:0.75rem; flex-wrap:wrap;">
+                <button type="button" class="btn btn-primary" onclick="claimAllCoupons()" style="border-radius:999px;">
+                    <ion-icon name="sparkles-outline"></ion-icon> เก็บโค้ดทั้งหมด
+                </button>
+                <a href="/#catalog" class="btn btn-outline" style="border-radius:999px; text-decoration:none;">
+                    <ion-icon name="cart-outline"></ion-icon> ไปเลือกซื้อแว่นตา
+                </a>
+            </div>
+        </section>
+
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem; flex-wrap:wrap; gap:0.5rem;">
+            <h2 style="margin:0; font-size:1.15rem;">โค้ดส่วนลดที่เปิดให้เก็บตอนนี้</h2>
+            <span id="claimed-counter-badge" style="font-size:0.84rem; color:var(--text-secondary); font-weight:600;">เก็บไว้แล้ว 0 โค้ด</span>
+        </div>
+
+        <div class="voucher-grid" id="voucher-grid">
+            <div style="grid-column:1/-1; text-align:center; padding:3rem 0; color:var(--text-secondary);">กำลังโหลดโค้ดส่วนลด...</div>
+        </div>
+    </main>
+
+    <script src="/js/toast.js"></script>
+    <script>
+        const CLAIMED_COUPONS_KEY = 'baan_waenta_claimed_coupons';
+        let availableCoupons = [];
+
+        function escapeHtml(v) {
+            return String(v ?? '').replace(/[&<>'"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;' })[c]);
+        }
+
+        function initTheme() {
+            const saved = localStorage.getItem('baan_waenta_theme') || 'light';
+            document.documentElement.setAttribute('data-theme', saved);
+            const icon = document.getElementById('theme-icon');
+            if (icon) icon.setAttribute('name', saved === 'dark' ? 'sunny-outline' : 'moon-outline');
+        }
+
+        function toggleTheme() {
+            const cur = document.documentElement.getAttribute('data-theme') || 'light';
+            const next = cur === 'light' ? 'dark' : 'light';
+            document.documentElement.setAttribute('data-theme', next);
+            localStorage.setItem('baan_waenta_theme', next);
+            const icon = document.getElementById('theme-icon');
+            if (icon) icon.setAttribute('name', next === 'dark' ? 'sunny-outline' : 'moon-outline');
+        }
+
+        function getClaimedCodes() {
+            try {
+                const raw = JSON.parse(localStorage.getItem(CLAIMED_COUPONS_KEY) || '[]');
+                return Array.isArray(raw) ? raw.map(c => String(c).toUpperCase()) : [];
+            } catch (_) { return []; }
+        }
+
+        function saveClaimedCodes(codes) {
+            const unique = [...new Set(codes.map(c => String(c).toUpperCase()))];
+            localStorage.setItem(CLAIMED_COUPONS_KEY, JSON.stringify(unique));
+            updateClaimedCounter();
+        }
+
+        function updateClaimedCounter() {
+            const el = document.getElementById('claimed-counter-badge');
+            if (el) el.innerText = `เก็บไว้แล้ว ${getClaimedCodes().length} โค้ด`;
+        }
+
+        function toggleClaimCoupon(code) {
+            const upper = String(code).toUpperCase();
+            const claimed = getClaimedCodes();
+            if (claimed.includes(upper)) {
+                if (typeof showToast === 'function') showToast(`คุณเก็บโค้ด ${upper} ไว้แล้ว สามารถเลือกใช้ในตะกร้าได้เลย`, 'info');
+                return;
+            }
+            claimed.push(upper);
+            saveClaimedCodes(claimed);
+            renderVouchers();
+            if (typeof showToast === 'function') showToast(`เก็บโค้ด ${upper} สำเร็จ! เลือกใช้ได้ทันทีในตะกร้าสินค้า`, 'success');
+        }
+
+        function claimAllCoupons() {
+            if (!availableCoupons.length) return;
+            const claimed = getClaimedCodes();
+            availableCoupons.forEach(c => claimed.push(c.code));
+            saveClaimedCodes(claimed);
+            renderVouchers();
+            if (typeof showToast === 'function') showToast(`เก็บโค้ดส่วนลดครบทั้ง ${availableCoupons.length} โค้ดแล้ว!`, 'success');
+        }
+
+        function renderVouchers() {
+            const grid = document.getElementById('voucher-grid');
+            const claimed = getClaimedCodes();
+            updateClaimedCounter();
+
+            if (!availableCoupons.length) {
+                grid.innerHTML = `<div style="grid-column:1/-1; text-align:center; padding:3rem 0; color:var(--text-secondary);">ยังไม่มีโค้ดส่วนลดที่เปิดให้เก็บในขณะนี้</div>`;
+                return;
+            }
+
+            grid.innerHTML = availableCoupons.map(c => {
+                const isClaimed = claimed.includes(String(c.code).toUpperCase());
+                const isPercent = c.discount_type === 'percent';
+                const bigLabel = isPercent ? `${Number(c.discount_value)}%` : `฿${Number(c.discount_value).toLocaleString()}`;
+                const remainText = c.max_uses ? `เหลือสิทธิ์ ${Math.max(0, Number(c.max_uses) - Number(c.used_count))} ครั้ง` : 'ไม่จำกัดสิทธิ์';
+                return `
+                    <div class="voucher-ticket">
+                        <div class="voucher-left ${isPercent ? '' : 'fixed-type'}">
+                            <div class="voucher-amount">${bigLabel}</div>
+                            <div class="voucher-sub">${isPercent ? 'ส่วนลด %' : 'ส่วนลดบาท'}</div>
+                        </div>
+                        <div class="voucher-right">
+                            <div>
+                                <span class="voucher-code-pill">${escapeHtml(c.code)}</span>
+                                <div class="voucher-meta" style="margin-top:0.45rem;">
+                                    <div>ขั้นต่ำ: <strong>฿${Number(c.min_order_amount || 0).toLocaleString()}</strong></div>
+                                    <div>${remainText}</div>
+                                </div>
+                            </div>
+                            <button type="button" class="voucher-claim-btn ${isClaimed ? 'claimed' : 'unclaimed'}" onclick="toggleClaimCoupon('${escapeHtml(c.code)}')">
+                                <ion-icon name="${isClaimed ? 'checkmark-circle' : 'add-circle-outline'}"></ion-icon>
+                                ${isClaimed ? 'เก็บโค้ดแล้ว (เลือกใช้ในตะกร้า)' : 'เก็บโค้ดส่วนลด'}
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        document.addEventListener('DOMContentLoaded', async () => {
+            initTheme();
+            try {
+                const res = await fetch('/api/coupons');
+                const data = await res.json();
+                if (data.success && Array.isArray(data.coupons)) {
+                    availableCoupons = data.coupons;
+                }
+            } catch (_) {}
+            renderVouchers();
+        });
+    </script>
+</body>
+</html>

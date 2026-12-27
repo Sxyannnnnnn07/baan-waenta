@@ -1,10 +1,56 @@
-// Global State
+// Global State (Cart, Wishlist & Compare persisted in localStorage across all pages)
+const CART_STORAGE_KEY = 'baan_waenta_cart';
+const WISHLIST_STORAGE_KEY = 'baan_waenta_wishlist';
+const COMPARE_STORAGE_KEY = 'baan_waenta_compare';
+
+function loadJsonStorage(key, fallback) {
+    try {
+        const raw = localStorage.getItem(key);
+        if (!raw) return fallback;
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed : fallback;
+    } catch (_) {
+        return fallback;
+    }
+}
+
 let allProducts = [];
-let cart = [];
+let cart = loadJsonStorage(CART_STORAGE_KEY, []);
+let compareList = loadJsonStorage(COMPARE_STORAGE_KEY, []);
+let appliedCoupon = null; // { code, discount_amount, discount_type, discount_value }
 let currentUser = null;
 let csrfToken = null;
 let activeLensProduct = null;
 let uploadedSlipBase64 = null;
+
+function saveCartToStorage() {
+    try {
+        localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
+    } catch (_) {}
+}
+
+function getWishlistIds() {
+    return loadJsonStorage(WISHLIST_STORAGE_KEY, []).map(id => Number(id)).filter(Boolean);
+}
+
+function saveWishlistIds(ids) {
+    const unique = [...new Set(ids.map(id => Number(id)).filter(Boolean))];
+    try {
+        localStorage.setItem(WISHLIST_STORAGE_KEY, JSON.stringify(unique));
+    } catch (_) {}
+    if (typeof wishlist !== 'undefined' && Array.isArray(wishlist)) {
+        wishlist.length = 0;
+        wishlist.push(...unique);
+    }
+    updateWishlistBadge();
+}
+
+function updateWishlistBadge() {
+    const ids = getWishlistIds();
+    document.querySelectorAll('#wishlist-count, .wishlist-count-badge').forEach(el => {
+        el.innerText = ids.length;
+    });
+}
 
 // Configuration: ใส่เบอร์มือถือ หรือเลขบัตรประชาชนที่ผูกพร้อมเพย์จริงของร้านที่นี่เพื่อรับโอน
 const MERCHANT_PROMPTPAY_ID = '0989687435'; 
@@ -18,6 +64,9 @@ function escapeHtml(value) {
 // Initialize on Page Load
 document.addEventListener('DOMContentLoaded', () => {
     initTheme();
+    initCustomSelects();
+    updateCartUI();
+    updateWishlistBadge();
     checkLoginStatus();
     fetchProducts();
     initSlideshow();
@@ -134,6 +183,8 @@ async function fetchProducts() {
             });
             renderProducts(allProducts);
             populateReviewProductSelect();
+            renderCompareTray();
+            updateWishlistBadge();
         } else {
             console.error('Backend error:', data.error);
             productsList.innerHTML = `<div style="grid-column: 1/-1; text-align: center; color: red;">เกิดข้อผิดพลาดในการโหลดสินค้า</div>`;
@@ -174,36 +225,39 @@ window.goToRandomProduct = goToRandomProduct;
 
 function renderProducts(products) {
     const productsList = document.getElementById('products-list');
+    if (!productsList) return;
     productsList.innerHTML = '';
     
     if (products.length === 0) {
-        productsList.innerHTML = `<div style="grid-column: 1/-1; text-align: center; color: var(--text-secondary); padding: 3rem 0;">ไม่มีสินค้าในประเภทนี้</div>`;
+        productsList.innerHTML = `<div style="grid-column: 1/-1; text-align: center; color: var(--text-secondary); padding: 3rem 0;">ไม่มีสินค้าที่ตรงกับเงื่อนไขที่เลือก</div>`;
         return;
     }
+
+    const wishlistIds = getWishlistIds();
 
     products.forEach((prod, index) => {
         const card = document.createElement('div');
         card.className = 'product-card';
         card.setAttribute('data-aos', 'fade-up');
-        // Stagger animation delays for the catalog grid
         card.setAttribute('data-aos-delay', (index % 4) * 100);
         
-        // Premium Badges based on product name
         let badgeHtml = '';
-        if (prod.name.includes("Prada") || prod.brand === "Prada") {
-            badgeHtml = `<span class="product-badge badge-new" style="background: linear-gradient(135deg, #1a202c, #2d3748); color: #ecc94b; border: 1px solid rgba(236, 201, 75, 0.4);"><ion-icon name="cube-outline" style="font-size: 0.8rem;"></ion-icon> 3D AR EDITION</span>`;
-        } else if (prod.name.includes("Modern Square")) {
-            badgeHtml = `<span class="product-badge badge-popular"><ion-icon name="star" style="font-size: 0.8rem;"></ion-icon> ยอดนิยม</span>`;
-        } else if (prod.name.includes("Rose Gold")) {
-            badgeHtml = `<span class="product-badge badge-new"><ion-icon name="sparkles" style="font-size: 0.8rem;"></ion-icon> มาใหม่</span>`;
-        } else if (prod.name.includes("Classic Black")) {
+        if (prod.badge === 'HOT') {
             badgeHtml = `<span class="product-badge badge-hot"><ion-icon name="flame" style="font-size: 0.8rem;"></ion-icon> HOT</span>`;
+        } else if (prod.badge === 'NEW') {
+            badgeHtml = `<span class="product-badge badge-new"><ion-icon name="sparkles" style="font-size: 0.8rem;"></ion-icon> NEW</span>`;
         }
 
-        // Dynamic stock indicator logic
+        const isFav = wishlistIds.includes(Number(prod.id));
+        const isCompared = compareList.includes(Number(prod.id));
+        const sizeLabel = `${prod.lens_width_mm || 50}-${prod.bridge_mm || 20}-${prod.temple_mm || 145}`;
+        const avgRating = Number(prod.avg_rating || 0);
+        const reviewCount = Number(prod.review_count || 0);
+        const ratingHtml = reviewCount > 0
+            ? `<span style="display:inline-flex;align-items:center;gap:6px;font-size:0.75rem;color:var(--text-secondary);"><span>ขนาด ${sizeLabel}</span><span style="display:inline-flex;align-items:center;gap:2px;color:#d69e2e;font-weight:600;"><ion-icon name="star"></ion-icon>${avgRating.toFixed(1)}</span></span>`
+            : `<span style="font-size:0.75rem;color:var(--text-secondary);">ขนาด ${sizeLabel}</span>`;
+
         let stockHtml = '';
-        let buttonHtml = '';
-        
         if (parseInt(prod.stock) <= 0) {
             stockHtml = `
                 <span style="color: var(--text-secondary); display: flex; align-items: center; gap: 0.25rem; font-size: 0.8rem; font-weight: 600;">
@@ -211,34 +265,19 @@ function renderProducts(products) {
                     สินค้าหมดชั่วคราว
                 </span>
             `;
-            buttonHtml = `
-                <button class="btn btn-secondary" style="padding: 0.5rem 1rem; font-size: 0.8rem; cursor: not-allowed; opacity: 0.6;" disabled>
-                    สินค้าหมด
-                </button>
-            `;
         } else if (parseInt(prod.stock) < 5) {
             stockHtml = `
                 <span style="color: #e53e3e; display: flex; align-items: center; gap: 0.25rem; font-size: 0.8rem; font-weight: 700; animation: blinkAnimation 1.5s infinite;">
                     <ion-icon name="alert-circle-outline" style="font-size: 0.95rem;"></ion-icon>
-                    สินค้าใกล้หมด! เหลือเพียง ${prod.stock} ชิ้น
+                    ใกล้หมด! เหลือ ${prod.stock} ชิ้น
                 </span>
-            `;
-            buttonHtml = `
-                <button class="btn btn-primary" style="padding: 0.5rem 1rem; font-size: 0.8rem;" onclick="openLensModal(${prod.id})">
-                    ซื้อเลย
-                </button>
             `;
         } else {
             stockHtml = `
                 <span style="color: var(--text-secondary); display: flex; align-items: center; gap: 0.25rem; font-size: 0.8rem; font-weight: 500;">
                     <ion-icon name="cube-outline" style="font-size: 0.95rem; color: #4a5568;"></ion-icon>
-                    คงเหลือในคลัง: ${prod.stock} ชิ้น
+                    พร้อมส่ง (${prod.stock})
                 </span>
-            `;
-            buttonHtml = `
-                <button class="btn btn-primary" style="padding: 0.5rem 1rem; font-size: 0.8rem;" onclick="openLensModal(${prod.id})">
-                    ซื้อเลย
-                </button>
             `;
         }
 
@@ -247,22 +286,33 @@ function renderProducts(products) {
 
         card.innerHTML = `
             ${badgeHtml}
-            <div class="product-image-container">
-                <img src="${escapeHtml(prod.image_url)}" alt="${escapeHtml(prod.name)}" style="max-width: 100%; max-height: 100%; object-fit: contain;" onerror="this.onerror=null; this.src='/assets/round.svg';">
+            <div class="product-card-quick-tools" onclick="event.stopPropagation()">
+                <button type="button" class="card-tool-btn ${isFav ? 'active-heart' : ''}" onclick="toggleProductWishlist(${prod.id}, event)" title="บันทึกในรายการโปรด" aria-label="รายการโปรด">
+                    <ion-icon name="${isFav ? 'heart' : 'heart-outline'}"></ion-icon>
+                </button>
+                <button type="button" class="card-tool-btn ${isCompared ? 'active-compare' : ''}" onclick="toggleCompareProduct(${prod.id}, event)" title="เทียบแว่นรุ่นนี้" aria-label="เทียบแว่น">
+                    <ion-icon name="git-compare-outline"></ion-icon>
+                </button>
             </div>
-            <div class="product-brand">${escapeHtml(prod.brand)}</div>
+            <div class="product-image-container">
+                <img src="${escapeHtml(prod.image_url)}" alt="${escapeHtml(prod.name)}" loading="lazy" style="max-width: 100%; max-height: 100%; object-fit: contain;" onerror="this.onerror=null; this.src='/assets/round.svg';">
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem;">
+                <div class="product-brand">${escapeHtml(prod.brand)}</div>
+                ${ratingHtml}
+            </div>
             <div class="product-name">${escapeHtml(prod.name)}</div>
-            <div class="product-meta" style="margin-bottom: 0.4rem;">ทรง: ${getThaiShape(prod.frame_shape)} | ประเภท: ${prod.category === 'Optical' ? 'สายตา' : 'กันแดด'}</div>
+            <div class="product-meta" style="margin-bottom: 0.4rem;">ทรง: ${getThaiShape(prod.frame_shape)} | ${prod.category === 'Optical' ? 'แว่นสายตา' : 'แว่นกันแดด'} | Fit: ${escapeHtml(prod.fit_size || 'Medium')}</div>
             <div style="margin-bottom: 1rem; min-height: 20px; display: flex; align-items: center;">
                 ${stockHtml}
             </div>
             <div class="product-footer" onclick="event.stopPropagation()">
                 <div class="product-price">${parseFloat(prod.price).toLocaleString()} ฿</div>
-                <div style="display: flex; gap: 0.5rem;">
-                    <a href="/tryon.html?product=${prod.id}" class="btn btn-outline" style="padding: 0.5rem 0.8rem; font-size: 0.8rem;" title="ลองแว่น">
-                        <ion-icon name="camera-outline" style="font-size: 1.2rem;"></ion-icon>
+                <div style="display: flex; gap: 0.45rem;">
+                    <a href="/tryon.html?product=${prod.id}" class="btn btn-outline" style="padding: 0.5rem 0.75rem; font-size: 0.8rem;" title="ลองแว่น AR">
+                        <ion-icon name="camera-outline" style="font-size: 1.15rem;"></ion-icon>
                     </a>
-                    <a href="/product.html?id=${prod.id}" class="btn btn-primary" style="padding: 0.5rem 1rem; font-size: 0.8rem; text-decoration: none;">
+                    <a href="/product.html?id=${prod.id}" class="btn btn-primary" style="padding: 0.5rem 0.95rem; font-size: 0.8rem; text-decoration: none;">
                         ดูรายละเอียด
                     </a>
                 </div>
@@ -271,7 +321,6 @@ function renderProducts(products) {
         productsList.appendChild(card);
     });
 
-    // Refresh AOS animations after DOM updates
     if (typeof AOS !== 'undefined') {
         AOS.refresh();
     }
@@ -288,11 +337,13 @@ function getThaiShape(shape) {
     return shapes[shape] || shape;
 }
 
-// 3. Product Multi-Filtering
+// 3. Product Multi-Filtering, Price Filter & Sorting
 const filterState = {
     category: 'All',
     shape: 'All',
-    search: ''
+    search: '',
+    priceRange: 'all',
+    sort: 'default'
 };
 
 function filterCategory(category, btnElement) {
@@ -313,31 +364,56 @@ function filterShape(shape, btnElement) {
     applyFilters();
 }
 
+function handlePriceFilterChange(e) {
+    filterState.priceRange = e.target.value || 'all';
+    applyFilters();
+}
+
+function handleSortChange(e) {
+    filterState.sort = e.target.value || 'default';
+    applyFilters();
+}
+window.handlePriceFilterChange = handlePriceFilterChange;
+window.handleSortChange = handleSortChange;
+
 function handleSearchInput(e) {
     filterState.search = e.target.value.toLowerCase().trim();
     applyFilters();
 }
 
 function applyFilters() {
-    let filtered = allProducts;
+    let filtered = [...allProducts];
 
-    // 1. Category Filter
     if (filterState.category !== 'All') {
         filtered = filtered.filter(p => p.category === filterState.category);
     }
-
-    // 2. Frame Shape Filter
     if (filterState.shape !== 'All') {
         filtered = filtered.filter(p => p.frame_shape === filterState.shape);
     }
-
-    // 3. Text Search Query
+    if (filterState.priceRange === 'under1500') {
+        filtered = filtered.filter(p => Number(p.price) <= 1500);
+    } else if (filterState.priceRange === '1500to5000') {
+        filtered = filtered.filter(p => Number(p.price) > 1500 && Number(p.price) <= 5000);
+    } else if (filterState.priceRange === 'over5000') {
+        filtered = filtered.filter(p => Number(p.price) > 5000);
+    }
     if (filterState.search !== '') {
         filtered = filtered.filter(p => 
-            p.name.toLowerCase().includes(filterState.search) || 
-            p.brand.toLowerCase().includes(filterState.search) || 
+            (p.name || '').toLowerCase().includes(filterState.search) || 
+            (p.brand || '').toLowerCase().includes(filterState.search) || 
+            (p.material || '').toLowerCase().includes(filterState.search) ||
             getThaiShape(p.frame_shape).includes(filterState.search)
         );
+    }
+
+    if (filterState.sort === 'price-asc') {
+        filtered.sort((a, b) => Number(a.price) - Number(b.price));
+    } else if (filterState.sort === 'price-desc') {
+        filtered.sort((a, b) => Number(b.price) - Number(a.price));
+    } else if (filterState.sort === 'rating-desc') {
+        filtered.sort((a, b) => Number(b.avg_rating || 0) - Number(a.avg_rating || 0));
+    } else if (filterState.sort === 'newest') {
+        filtered.sort((a, b) => Number(b.id) - Number(a.id));
     }
 
     renderProducts(filtered);
@@ -662,7 +738,7 @@ async function openLensModal(productId) {
             if (activeLensProduct.id % 3 === 2) modelImg = '/assets/model3.jpg';
 
             let sideImg = '/assets/vto_model.jpg';
-            if (activeLensProduct.id % 2 === 0) sideImg = '/assets/p1.jpg';
+            if (activeLensProduct.id % 2 === 0) sideImg = '/assets/1.png';
 
             qvCurrentImages = [
                 { src: baseImg, label: 'มุมตรง' },
@@ -967,8 +1043,272 @@ function addActiveProductToCart() {
 }
 
 function updateCartUI() {
-    document.getElementById('cart-count').innerText = cart.length;
+    saveCartToStorage();
+    const totalCount = cart.reduce((sum, item) => sum + (Number(item.quantity) || 1), 0);
+    document.querySelectorAll('#cart-count').forEach(el => {
+        el.innerText = totalCount;
+    });
 }
+window.updateCartUI = updateCartUI;
+
+function getCartSubtotal() {
+    return cart.reduce((sum, item) => sum + (Number(item.unit_price) || 0) * (Number(item.quantity) || 1), 0);
+}
+
+function getCartNetTotal() {
+    const subtotal = getCartSubtotal();
+    const discount = appliedCoupon ? Number(appliedCoupon.discount_amount || 0) : 0;
+    return Math.max(0, Number((subtotal - discount).toFixed(2)));
+}
+
+const CLAIMED_COUPONS_KEY = 'baan_waenta_claimed_coupons';
+let cachedPublicCoupons = null;
+
+function getClaimedCouponCodes() {
+    try {
+        const raw = JSON.parse(localStorage.getItem(CLAIMED_COUPONS_KEY) || '[]');
+        return Array.isArray(raw) ? raw.map(c => String(c).toUpperCase()) : [];
+    } catch (_) {
+        return [];
+    }
+}
+
+async function fetchPublicCouponsOnce() {
+    if (Array.isArray(cachedPublicCoupons)) return cachedPublicCoupons;
+    try {
+        const res = await apiFetch('/api/coupons');
+        const data = await res.json();
+        if (data.success && Array.isArray(data.coupons)) {
+            cachedPublicCoupons = data.coupons;
+            return cachedPublicCoupons;
+        }
+    } catch (_) {}
+    return [];
+}
+
+function ensureCouponBoxInCartModal() {
+    const totalSpan = document.getElementById('cart-total-price');
+    if (!totalSpan) return;
+    const summaryContainer = totalSpan.closest('div')?.parentElement;
+    if (!summaryContainer || document.getElementById('cart-coupon-box')) return;
+
+    const box = document.createElement('div');
+    box.id = 'cart-coupon-box';
+    box.className = 'coupon-box';
+    box.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; margin-bottom:0.55rem; flex-wrap:wrap;">
+            <strong style="font-size:0.86rem; display:inline-flex; align-items:center; gap:0.35rem; color:var(--text-primary);">
+                <ion-icon name="pricetag-outline" style="color:#2563eb;"></ion-icon> โค้ดส่วนลดที่คุณเก็บไว้
+            </strong>
+            <a href="/coupons.html" style="font-size:0.78rem; font-weight:600; color:#3b82f6; text-decoration:none; display:inline-flex; align-items:center; gap:3px;">
+                <ion-icon name="gift-outline"></ion-icon> ไปหน้าเก็บโค้ดส่วนลด →
+            </a>
+        </div>
+        <div id="cart-claimed-coupons-list" class="cart-voucher-list"></div>
+        <div id="cart-coupon-progress-wrap" class="coupon-progress-wrap" style="display:none;">
+            <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.76rem; font-weight:600; margin-bottom:4px;">
+                <span id="cart-coupon-progress-label" style="color:var(--text-primary);">กำลังตรวจสอบและใช้โค้ดส่วนลด...</span>
+                <span id="cart-coupon-progress-pct" style="color:#2563eb;">0%</span>
+            </div>
+            <div class="coupon-progress-track">
+                <div id="cart-coupon-progress-bar" class="coupon-progress-bar" style="width:0%;"></div>
+            </div>
+        </div>
+        <div id="cart-coupon-status" style="font-size:0.8rem; margin:0.45rem 0 0.55rem; display:none;"></div>
+        <div id="cart-discount-row" style="display:none; justify-content:space-between; font-size:0.9rem; color:#16a34a; font-weight:600; margin-bottom:0.4rem;">
+            <span id="cart-discount-label">ส่วนลดคูปอง:</span>
+            <span id="cart-discount-amount">-0 บาท</span>
+        </div>
+    `;
+    summaryContainer.insertBefore(box, summaryContainer.firstChild);
+}
+
+async function renderClaimedCouponsInCart() {
+    const listEl = document.getElementById('cart-claimed-coupons-list');
+    if (!listEl) return;
+
+    const claimedCodes = getClaimedCouponCodes();
+    if (claimedCodes.length === 0) {
+        listEl.innerHTML = `
+            <div style="padding:0.7rem 0.85rem; border-radius:10px; border:1px dashed var(--border-color); background:var(--bg-primary); display:flex; justify-content:space-between; align-items:center; gap:0.6rem; flex-wrap:wrap; font-size:0.8rem; color:var(--text-secondary);">
+                <span>คุณยังไม่ได้เก็บโค้ดส่วนลดไว้</span>
+                <a href="/coupons.html" class="btn btn-outline" style="padding:0.3rem 0.7rem; font-size:0.76rem; border-radius:999px; text-decoration:none;">ไปเก็บโค้ดเลย</a>
+            </div>
+        `;
+        return;
+    }
+
+    const publicCoupons = await fetchPublicCouponsOnce();
+    const subtotal = getCartSubtotal();
+    const matched = claimedCodes
+        .map(code => publicCoupons.find(c => String(c.code).toUpperCase() === code) || { code, discount_type: 'fixed', discount_value: 0, min_order_amount: 0, _fallback: true })
+        .filter(Boolean);
+
+    listEl.innerHTML = matched.map(c => {
+        const isSelected = appliedCoupon && String(appliedCoupon.code).toUpperCase() === String(c.code).toUpperCase();
+        const minOrder = Number(c.min_order_amount || 0);
+        const meetsMin = subtotal >= minOrder;
+        const label = c._fallback
+            ? `โค้ด ${escapeHtml(c.code)}`
+            : (c.discount_type === 'percent' ? `ลด ${Number(c.discount_value)}%` : `ลด ฿${Number(c.discount_value).toLocaleString()}`);
+        const sub = c._fallback
+            ? 'แตะเพื่อตรวจสอบสิทธิ์'
+            : (minOrder > 0 ? `ขั้นต่ำ ฿${minOrder.toLocaleString()}` : 'ไม่มีขั้นต่ำ');
+
+        return `
+            <button type="button" class="cart-voucher-item ${isSelected ? 'selected' : ''} ${!meetsMin && !c._fallback ? 'ineligible' : ''}" onclick="${isSelected ? 'clearCartCoupon()' : `applyCartCoupon('${escapeHtml(c.code)}')`}">
+                <div style="text-align:left;">
+                    <div style="font-weight:700; font-size:0.82rem; display:flex; align-items:center; gap:5px;">
+                        <span style="font-family:monospace;">${escapeHtml(c.code)}</span>
+                        <span style="color:#2563eb;">• ${label}</span>
+                    </div>
+                    <div style="font-size:0.72rem; color:var(--text-secondary);">${sub}${!meetsMin && !c._fallback ? ` (ซื้อเพิ่มอีก ฿${(minOrder - subtotal).toLocaleString()})` : ''}</div>
+                </div>
+                <span class="cart-voucher-action">${isSelected ? '✓ ใช้อยู่ (แตะยกเลิก)' : 'เลือกใช้'}</span>
+            </button>
+        `;
+    }).join('');
+}
+
+let isApplyingCoupon = false;
+
+async function applyCartCoupon(overrideCode = null) {
+    if (isApplyingCoupon) return;
+    const statusEl = document.getElementById('cart-coupon-status');
+    const progWrap = document.getElementById('cart-coupon-progress-wrap');
+    const progBar = document.getElementById('cart-coupon-progress-bar');
+    const progPct = document.getElementById('cart-coupon-progress-pct');
+    const progLabel = document.getElementById('cart-coupon-progress-label');
+
+    const code = String(overrideCode || '').trim().toUpperCase();
+    if (!code) {
+        appliedCoupon = null;
+        refreshCartTotalsUI();
+        if (statusEl) statusEl.style.display = 'none';
+        return;
+    }
+
+    isApplyingCoupon = true;
+    if (statusEl) statusEl.style.display = 'none';
+    if (progWrap) progWrap.style.display = 'block';
+
+    let pct = 1;
+    const setProg = (v, text) => {
+        if (progBar) progBar.style.width = `${v}%`;
+        if (progPct) progPct.innerText = `${v}%`;
+        if (text && progLabel) progLabel.innerText = text;
+    };
+    setProg(1, `กำลังตรวจสอบโค้ด ${code}...`);
+
+    const timer = setInterval(() => {
+        if (pct < 86) {
+            pct += Math.max(2, Math.round((88 - pct) * 0.22));
+            if (pct > 86) pct = 86;
+            const label = pct < 45 ? `กำลังตรวจสอบสิทธิ์โค้ด ${code}...` : 'กำลังคำนวณส่วนลดในตะกร้า...';
+            setProg(pct, label);
+        }
+    }, 90);
+
+    const subtotal = getCartSubtotal();
+    try {
+        const res = await apiFetch('/api/coupons/validate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ code, subtotal })
+        });
+        const data = await res.json();
+        clearInterval(timer);
+        setProg(100, data.success ? `ใช้โค้ด ${code} สำเร็จ!` : 'ตรวจสอบเสร็จสิ้น');
+
+        if (data.success) {
+            appliedCoupon = { ...data.coupon, discount_amount: data.discount_amount };
+            if (statusEl) {
+                statusEl.style.display = 'flex';
+                statusEl.style.justifyContent = 'space-between';
+                statusEl.style.alignItems = 'center';
+                statusEl.style.color = '#16a34a';
+                statusEl.innerHTML = `<span><ion-icon name="checkmark-circle-outline"></ion-icon> ${escapeHtml(data.message)}</span><button type="button" onclick="clearCartCoupon()" style="background:none;border:none;color:#e53e3e;cursor:pointer;font-size:0.78rem;text-decoration:underline;">ยกเลิกโค้ด</button>`;
+            }
+            if (typeof showToast === 'function') showToast(data.message, 'success');
+        } else {
+            appliedCoupon = null;
+            if (statusEl) {
+                statusEl.style.display = 'block';
+                statusEl.style.color = '#e53e3e';
+                statusEl.innerText = data.message || 'โค้ดส่วนลดไม่ถูกต้อง';
+            }
+        }
+    } catch (_) {
+        clearInterval(timer);
+        setProg(100, 'เชื่อมต่อไม่สำเร็จ');
+        if (statusEl) {
+            statusEl.style.display = 'block';
+            statusEl.style.color = '#e53e3e';
+            statusEl.innerText = 'ไม่สามารถตรวจสอบโค้ดส่วนลดได้';
+        }
+    } finally {
+        isApplyingCoupon = false;
+        setTimeout(() => {
+            if (progWrap) progWrap.style.display = 'none';
+        }, 500);
+        refreshCartTotalsUI();
+        renderClaimedCouponsInCart();
+    }
+}
+window.applyCartCoupon = applyCartCoupon;
+
+function clearCartCoupon() {
+    appliedCoupon = null;
+    const statusEl = document.getElementById('cart-coupon-status');
+    if (statusEl) statusEl.style.display = 'none';
+    refreshCartTotalsUI();
+    renderClaimedCouponsInCart();
+}
+window.clearCartCoupon = clearCartCoupon;
+
+function refreshCartTotalsUI() {
+    const subtotal = getCartSubtotal();
+    const discountRow = document.getElementById('cart-discount-row');
+    const discountLabel = document.getElementById('cart-discount-label');
+    const discountAmt = document.getElementById('cart-discount-amount');
+    const totalEl = document.getElementById('cart-total-price');
+
+    if (appliedCoupon && subtotal > 0) {
+        let recalculated = appliedCoupon.discount_type === 'percent'
+            ? subtotal * (Number(appliedCoupon.discount_value) / 100)
+            : Number(appliedCoupon.discount_value);
+        if (subtotal < Number(appliedCoupon.min_order_amount || 0)) {
+            appliedCoupon = null;
+        } else {
+            appliedCoupon.discount_amount = Number(Math.min(subtotal, recalculated).toFixed(2));
+        }
+    } else if (subtotal === 0) {
+        appliedCoupon = null;
+    }
+
+    if (appliedCoupon && discountRow && discountAmt) {
+        discountRow.style.display = 'flex';
+        if (discountLabel) discountLabel.innerText = `ส่วนลด (${appliedCoupon.code}):`;
+        discountAmt.innerText = `-${Number(appliedCoupon.discount_amount).toLocaleString()} บาท`;
+    } else if (discountRow) {
+        discountRow.style.display = 'none';
+    }
+
+    if (totalEl) totalEl.innerText = getCartNetTotal().toLocaleString();
+}
+
+function updateCartQuantity(index, delta) {
+    if (!cart[index]) return;
+    const nextQty = (Number(cart[index].quantity) || 1) + delta;
+    if (nextQty <= 0) {
+        cart.splice(index, 1);
+    } else if (nextQty <= 20) {
+        cart[index].quantity = nextQty;
+    }
+    updateCartUI();
+    openCartModal();
+}
+window.updateCartQuantity = updateCartQuantity;
 
 // ==========================================
 // CART & CHECKOUT FLOW
@@ -976,18 +1316,20 @@ function updateCartUI() {
 function openCartModal() {
     const modal = document.getElementById('cart-modal');
     const listDiv = document.getElementById('cart-items-list');
-    
+    if (!modal || !listDiv) return;
+
+    ensureCouponBoxInCartModal();
     listDiv.innerHTML = '';
-    let total = 0;
 
     // Reset shipping form state
     const formDiv = document.getElementById('shipping-info-form');
     const actionBtn = document.getElementById('checkout-action-btn');
     if (formDiv) formDiv.style.display = 'none';
     if (actionBtn) {
-        actionBtn.innerText = 'ดำเนินการสั่งซื้อสินค้า';
-        actionBtn.style.backgroundColor = ''; // Reset to default CSS variables
+        actionBtn.innerHTML = '<ion-icon name="cash-outline"></ion-icon> ดำเนินการสั่งซื้อสินค้า';
+        actionBtn.style.backgroundColor = '';
         actionBtn.style.borderColor = '';
+        actionBtn.style.color = '';
     }
 
     // Reset payment method selection
@@ -1000,7 +1342,6 @@ function openCartModal() {
     const slipUploadBox = document.getElementById('slip-upload-section');
     if (slipUploadBox) slipUploadBox.style.display = 'none';
 
-    // Reset slip upload input and state
     uploadedSlipBase64 = null;
     const slipInput = document.getElementById('slip-file-input');
     if (slipInput) slipInput.value = '';
@@ -1008,19 +1349,21 @@ function openCartModal() {
     if (previewContainer) previewContainer.style.display = 'none';
 
     if (cart.length === 0) {
+        appliedCoupon = null;
         listDiv.innerHTML = `<div style="text-align: center; color: var(--text-secondary); padding: 2rem 0;">ไม่มีสินค้าในตะกร้า</div>`;
-        document.getElementById('cart-total-price').innerText = '0';
+        refreshCartTotalsUI();
         modal.style.display = 'flex';
         lockModalScroll();
         return;
     }
 
     cart.forEach((item, index) => {
-        total += item.unit_price;
+        const qty = Number(item.quantity) || 1;
+        const lineTotal = (Number(item.unit_price) || 0) * qty;
         const row = document.createElement('div');
         row.style.display = 'flex';
-        row.style.gap = '1rem';
-        row.style.marginBottom = '1.2rem';
+        row.style.gap = '0.9rem';
+        row.style.marginBottom = '1.1rem';
         row.style.borderBottom = '1px solid var(--border-color)';
         row.style.paddingBottom = '1rem';
         row.style.alignItems = 'center';
@@ -1029,24 +1372,32 @@ function openCartModal() {
         if (item.prescription) {
             const p = item.prescription;
             prescHtml = `
-                <div style="font-size: 0.75rem; background-color: var(--bg-primary); padding: 0.4rem; border-radius: 6px; margin-top: 0.4rem;">
-                    <strong>ค่าสายตา:</strong> L SPH:${p.sphere_left} CYL:${p.cylinder_left} | R SPH:${p.sphere_right} CYL:${p.cylinder_right} | PD: ${p.pd}mm
+                <div style="font-size: 0.74rem; background-color: var(--bg-primary); padding: 0.4rem 0.55rem; border-radius: 6px; margin-top: 0.35rem; border: 1px solid var(--border-color);">
+                    <strong>ค่าสายตา:</strong> R(OD) SPH ${escapeHtml(p.sphere_right)} CYL ${escapeHtml(p.cylinder_right)} AX ${escapeHtml(p.axis_right)} | L(OS) SPH ${escapeHtml(p.sphere_left)} CYL ${escapeHtml(p.cylinder_left)} AX ${escapeHtml(p.axis_left)} | PD ${escapeHtml(p.pd)}mm
                 </div>
             `;
         }
+        const indexBadge = item.lens_index && item.lens_index !== '1.56'
+            ? `<span style="display:inline-block;margin-left:4px;padding:1px 6px;border-radius:999px;font-size:0.7rem;background:rgba(37,99,235,0.12);color:var(--accent);font-weight:600;">Index ${escapeHtml(item.lens_index)}</span>`
+            : '';
 
         row.innerHTML = `
-            <div style="width: 70px; height: 50px; background-color: var(--bg-primary); border-radius: 8px; padding: 0.2rem; display: flex; align-items: center; justify-content: center; overflow: hidden;">
-                <img src="${item.image_url}" alt="${item.name}" style="max-width: 100%; max-height: 100%; object-fit: contain;">
+            <div style="width: 68px; height: 50px; background-color: var(--bg-primary); border-radius: 8px; padding: 0.2rem; display: flex; align-items: center; justify-content: center; overflow: hidden; flex-shrink: 0;">
+                <img src="${escapeHtml(item.image_url || '/assets/round.svg')}" alt="${escapeHtml(item.name)}" style="max-width: 100%; max-height: 100%; object-fit: contain;">
             </div>
-            <div style="flex: 1;">
-                <h4 style="font-size: 0.95rem; font-weight: 600;">${item.name}</h4>
-                <p style="font-size: 0.8rem; color: var(--text-secondary);">${item.lens_type}</p>
+            <div style="flex: 1; min-width: 0;">
+                <h4 style="font-size: 0.92rem; font-weight: 600; margin: 0 0 0.2rem 0;">${escapeHtml(item.name)}</h4>
+                <p style="font-size: 0.78rem; color: var(--text-secondary); margin: 0;">${escapeHtml(item.lens_type || '')}${indexBadge}</p>
                 ${prescHtml}
+                <div class="qty-stepper" style="margin-top: 0.5rem;">
+                    <button type="button" onclick="updateCartQuantity(${index}, -1)" aria-label="ลดจำนวน">−</button>
+                    <span>${qty}</span>
+                    <button type="button" onclick="updateCartQuantity(${index}, 1)" aria-label="เพิ่มจำนวน">+</button>
+                </div>
             </div>
-            <div style="text-align: right;">
-                <div style="font-weight: 700; font-family: var(--font-heading);">${item.unit_price.toLocaleString()} ฿</div>
-                <button onclick="removeFromCart(${index})" style="background: none; border: none; color: #e53e3e; font-size: 0.8rem; cursor: pointer; text-decoration: underline; margin-top: 0.25rem;">
+            <div style="text-align: right; flex-shrink: 0;">
+                <div style="font-weight: 700; font-family: var(--font-heading);">${lineTotal.toLocaleString()} ฿</div>
+                <button type="button" onclick="removeFromCart(${index})" style="background: none; border: none; color: #e53e3e; font-size: 0.78rem; cursor: pointer; text-decoration: underline; margin-top: 0.3rem;">
                     ลบ
                 </button>
             </div>
@@ -1054,7 +1405,8 @@ function openCartModal() {
         listDiv.appendChild(row);
     });
 
-    document.getElementById('cart-total-price').innerText = total.toLocaleString();
+    refreshCartTotalsUI();
+    renderClaimedCouponsInCart();
     modal.style.display = 'flex';
     lockModalScroll();
 }
@@ -1069,9 +1421,18 @@ let pendingCheckoutDetails = null;
 
 function handleCheckoutClick() {
     if (!currentUser) {
-        alert('กรุณาเข้าสู่ระบบก่อนทำการสั่งซื้อสินค้าครับ');
+        if (typeof showToast === 'function') {
+            showToast('กรุณาเข้าสู่ระบบก่อนทำการสั่งซื้อสินค้าครับ', 'info');
+        } else {
+            alert('กรุณาเข้าสู่ระบบก่อนทำการสั่งซื้อสินค้าครับ');
+        }
         closeModal('cart-modal');
-        openAuthModal('login');
+        if (document.getElementById('auth-modal')) {
+            openAuthModal('login');
+        } else {
+            const redirectTarget = encodeURIComponent(window.location.pathname + window.location.search);
+            window.location.href = `/login.html?redirect=${redirectTarget}`;
+        }
         return;
     }
 
@@ -1085,8 +1446,12 @@ function handleCheckoutClick() {
 
     if (formDiv.style.display === 'none') {
         formDiv.style.display = 'block';
+        const shipNameInput = document.getElementById('ship-name');
+        if (shipNameInput && !shipNameInput.value && currentUser.name) {
+            shipNameInput.value = currentUser.name;
+        }
         actionBtn.innerHTML = '<ion-icon name="checkmark-circle-outline"></ion-icon> ยืนยันการสั่งซื้อและชำระเงิน';
-        actionBtn.style.backgroundColor = '#2f855a'; // Soft green for confirmation
+        actionBtn.style.backgroundColor = '#2f855a';
         actionBtn.style.borderColor = '#2f855a';
         actionBtn.style.color = '#ffffff';
     } else {
@@ -1099,7 +1464,6 @@ function handleCheckoutClick() {
             return;
         }
 
-        // Get selected payment method (COD or QRCode)
         const paymentRadios = document.getElementsByName('payment-method');
         let selectedPayment = 'COD';
         for (const radio of paymentRadios) {
@@ -1109,15 +1473,12 @@ function handleCheckoutClick() {
             }
         }
 
-        const totalAmount = cart.reduce((sum, item) => sum + item.unit_price, 0);
+        const totalAmount = getCartNetTotal();
 
         if (selectedPayment === 'COD') {
             checkoutOrder(shipName, shipPhone, shipAddress, 'COD', null);
         } else {
-            // Store details in pending state
             pendingCheckoutDetails = { shipName, shipPhone, shipAddress, selectedPayment: 'QRCode', totalAmount };
-            
-            // Close cart modal and open payment modal
             closeModal('cart-modal');
             openPaymentModal('QRCode', totalAmount);
         }
@@ -1134,10 +1495,13 @@ async function checkoutOrder(shipName, shipPhone, shipAddress, paymentMethod, sl
         shipping_address: shipAddress,
         payment_method: paymentMethod,
         slip_image_base64: slipBase64,
+        coupon_code: appliedCoupon ? appliedCoupon.code : null,
         items: cart.map(item => ({
             product_id: item.product_id,
-            quantity: item.quantity,
-            lens_id: item.lens_id
+            quantity: Number(item.quantity) || 1,
+            lens_id: item.lens_id,
+            lens_index: item.lens_index || '1.56',
+            prescription: item.prescription || null
         })),
         prescription: prescToSave
     };
@@ -1155,16 +1519,20 @@ async function checkoutOrder(shipName, shipPhone, shipAddress, paymentMethod, sl
                 const message = data.status === 'payment_review'
                     ? 'สั่งซื้อสำเร็จและอยู่ระหว่างตรวจสอบการชำระเงิน'
                     : 'สั่งซื้อสำเร็จและอยู่ระหว่างดำเนินการ';
-                alert(message);
+                if (typeof showToast === 'function') showToast(message, 'success');
+                else alert(message);
             }
             cart = [];
+            appliedCoupon = null;
             updateCartUI();
             closeModal('cart-modal');
             
-            // Clear input fields
-            document.getElementById('ship-name').value = '';
-            document.getElementById('ship-phone').value = '';
-            document.getElementById('ship-address').value = '';
+            const sn = document.getElementById('ship-name');
+            const sp = document.getElementById('ship-phone');
+            const sa = document.getElementById('ship-address');
+            if (sn) sn.value = '';
+            if (sp) sp.value = '';
+            if (sa) sa.value = '';
             
             if (paymentMethod === 'COD' || slipBase64 === uploadedSlipBase64) {
                 openOrdersModal();
@@ -1181,11 +1549,67 @@ async function checkoutOrder(shipName, shipPhone, shipAddress, paymentMethod, sl
     }
 }
 
+function buildOrderTimelineHtml(status) {
+    if (status === 'cancelled') {
+        return `<div class="order-timeline-cancelled"><ion-icon name="close-circle-outline"></ion-icon> คำสั่งซื้อนี้ถูกยกเลิกแล้ว</div>`;
+    }
+    const steps = [
+        { key: 'pending', label: 'รับออเดอร์', icon: 'receipt-outline' },
+        { key: 'payment_review', label: 'ตรวจชำระเงิน', icon: 'card-outline' },
+        { key: 'paid', label: 'ประกอบเลนส์', icon: 'glasses-outline' },
+        { key: 'shipped', label: 'จัดส่งแล้ว', icon: 'paper-plane-outline' },
+        { key: 'completed', label: 'สำเร็จ', icon: 'checkmark-done-outline' }
+    ];
+    const orderRank = { pending: 0, payment_review: 1, paid: 2, shipped: 3, completed: 4 };
+    const currentIdx = orderRank[status] ?? 0;
+    return `
+        <div class="order-timeline">
+            ${steps.map((step, idx) => {
+                const stateClass = idx < currentIdx ? 'done' : (idx === currentIdx ? 'active' : '');
+                return `
+                    <div class="order-timeline-step ${stateClass}">
+                        <div class="timeline-dot"><ion-icon name="${step.icon}"></ion-icon></div>
+                        <span>${step.label}</span>
+                    </div>
+                `;
+            }).join('')}
+        </div>
+    `;
+}
+
+async function cancelCustomerOrder(orderId) {
+    const confirmed = typeof customConfirm === 'function'
+        ? await customConfirm(`ยืนยันยกเลิกคำสั่งซื้อ #${orderId} ใช่หรือไม่? (ระบบจะคืนสต็อกสินค้าอัตโนมัติ)`)
+        : confirm(`ยืนยันยกเลิกคำสั่งซื้อ #${orderId} ใช่หรือไม่?`);
+    if (!confirmed) return;
+
+    try {
+        const res = await apiFetch(`/api/orders/${orderId}/cancel`, { method: 'POST' });
+        const data = await res.json();
+        if (data.success) {
+            if (typeof showToast === 'function') showToast(data.message || 'ยกเลิกคำสั่งซื้อเรียบร้อยแล้ว', 'success');
+            openOrdersModal();
+        } else {
+            alert(data.message || 'ไม่สามารถยกเลิกคำสั่งซื้อได้');
+        }
+    } catch (_) {
+        alert('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์เพื่อยกเลิกคำสั่งซื้อได้');
+    }
+}
+window.cancelCustomerOrder = cancelCustomerOrder;
+
+function copyTrackingNumber(tracking) {
+    if (!tracking) return;
+    navigator.clipboard?.writeText(tracking).then(() => {
+        if (typeof showToast === 'function') showToast(`คัดลอกเลขพัสดุ ${tracking} แล้ว`, 'success');
+    }).catch(() => {});
+}
+window.copyTrackingNumber = copyTrackingNumber;
+
 async function openOrdersModal() {
     if (!currentUser) return;
     
     const modal = document.getElementById('orders-modal');
-    // The home and product pages use different containers for order history.
     const listDiv = document.getElementById('orders-history-list')
         || document.getElementById('orders-list-content');
     if (!listDiv) {
@@ -1208,13 +1632,14 @@ async function openOrdersModal() {
                 return;
             }
 
-            // Group items by order_id
             const grouped = {};
             data.orders.forEach(row => {
                 if (!grouped[row.order_id]) {
                     grouped[row.order_id] = {
                         id: row.order_id,
                         total: row.total_amount,
+                        coupon_code: row.coupon_code,
+                        discount_amount: row.discount_amount,
                         status: row.status,
                         date: new Date(row.created_at).toLocaleDateString('th-TH'),
                         shipping_name: row.shipping_name,
@@ -1234,6 +1659,8 @@ async function openOrdersModal() {
                     name: row.product_name,
                     quantity: row.quantity,
                     lens_type: row.lens_type,
+                    lens_index: row.lens_index,
+                    prescription: row.prescription,
                     unit_price: row.unit_price,
                     image_url: itemImg
                 });
@@ -1242,7 +1669,7 @@ async function openOrdersModal() {
             Object.values(grouped).forEach(order => {
                 const card = document.createElement('div');
                 card.style.border = '1px solid var(--border-color)';
-                card.style.borderRadius = '12px';
+                card.style.borderRadius = '14px';
                 card.style.padding = '1.2rem';
                 card.style.backgroundColor = 'var(--bg-secondary)';
 
@@ -1250,7 +1677,7 @@ async function openOrdersModal() {
                 let statusText = 'รอดำเนินการ';
                 if (order.status === 'paid') {
                     badgeClass = 'badge-paid';
-                    statusText = 'ชำระเงินแล้ว / เตรียมส่ง';
+                    statusText = 'ชำระเงินแล้ว / กำลังประกอบเลนส์';
                 } else if (order.status === 'payment_review') {
                     statusText = 'รอตรวจสอบการชำระเงิน';
                 } else if (order.status === 'shipped') {
@@ -1265,40 +1692,51 @@ async function openOrdersModal() {
 
                 let slipHtml = '';
                 if (order.slip_image) {
-                    slipHtml = `<br><strong>หลักฐานการโอนเงิน:</strong> <a href="javascript:void(0)" onclick="viewOrderSlip('${order.slip_image}')" class="order-slip-link" style="color: #2b6cb0; text-decoration: underline; font-weight: 600; cursor: pointer;">เปิดดูสลิปโอนเงิน</a>`;
+                    slipHtml = `<br><strong>หลักฐานการโอนเงิน:</strong> <a href="javascript:void(0)" data-slip-url="${escapeHtml(order.slip_image)}" class="order-slip-link" style="color: #2b6cb0; text-decoration: underline; font-weight: 600; cursor: pointer;">เปิดดูสลิปโอนเงิน</a>`;
                 }
 
                 let trackingHtml = '';
                 if (order.tracking_number) {
-                    trackingHtml = `<br><strong>เลขพัสดุจัดส่ง:</strong> <span class="order-tracking-badge" style="background-color: #ebf8ff; border: 1px solid #bee3f8; color: #2b6cb0; font-weight: 700; font-family: monospace; padding: 0.1rem 0.45rem; border-radius: 4px; margin-top: 0.25rem; display: inline-flex; align-items: center; gap: 0.2rem;"><ion-icon name="paper-plane-outline"></ion-icon> ${escapeHtml(order.tracking_number)}</span>`;
+                    const safeTrack = escapeHtml(order.tracking_number);
+                    trackingHtml = `<br><strong>เลขพัสดุจัดส่ง:</strong> <span class="order-tracking-badge" data-copy-track="${safeTrack}" title="คลิกเพื่อคัดลอก" style="background-color: #ebf8ff; border: 1px solid #bee3f8; color: #2b6cb0; font-weight: 700; font-family: monospace; padding: 0.15rem 0.5rem; border-radius: 6px; margin-top: 0.25rem; display: inline-flex; align-items: center; gap: 0.3rem; cursor: pointer;"><ion-icon name="paper-plane-outline"></ion-icon> ${safeTrack} <ion-icon name="copy-outline"></ion-icon></span> <a href="https://track.thailandpost.co.th/?trackNumber=${encodeURIComponent(order.tracking_number)}" target="_blank" rel="noopener noreferrer" style="font-size:0.76rem; color:var(--accent); margin-left:4px;">เช็กพัสดุ ↗</a>`;
                 }
 
                 let paymentMethodText = 'เก็บเงินปลายทาง (COD)';
                 if (order.payment_method === 'BankTransfer') {
-                    paymentMethodText = 'โอนผ่านบัญชีธนาคาร (กสิกรไทย)';
+                    paymentMethodText = 'โอนผ่านบัญชีธนาคาร';
                 } else if (order.payment_method === 'QRCode') {
                     paymentMethodText = 'สแกน QR-code (PromptPay)';
                 } else if (order.payment_method === 'CreditCard') {
-                    paymentMethodText = 'บัตรเครดิต / เดบิต (จำลอง)';
+                    paymentMethodText = 'บัตรเครดิต / เดบิต';
                 }
 
+                const couponHtml = order.coupon_code && Number(order.discount_amount) > 0
+                    ? `<div style="font-size:0.8rem; color:#16a34a; font-weight:600;">โค้ดส่วนลด ${escapeHtml(order.coupon_code)}: -${Number(order.discount_amount).toLocaleString()} ฿</div>`
+                    : '';
+
+                const cancelBtnHtml = order.status === 'pending'
+                    ? `<button type="button" onclick="cancelCustomerOrder(${order.id})" class="btn btn-outline" style="padding:0.35rem 0.75rem; font-size:0.78rem; color:#e53e3e; border-color:#feb2b2; border-radius:8px;">ยกเลิกคำสั่งซื้อ</button>`
+                    : '';
+
                 card.innerHTML = `
-                    <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 0.6rem; margin-bottom: 0.6rem; flex-wrap: wrap; gap: 0.5rem;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 0.6rem; margin-bottom: 0.75rem; flex-wrap: wrap; gap: 0.5rem;">
                         <span style="font-weight: 700;">หมายเลขออเดอร์ #${order.id}</span>
                         <div style="display: flex; gap: 0.5rem; align-items: center;">
                             <span style="font-size: 0.8rem; color: var(--text-secondary);">${order.date}</span>
-                            <span class="badge ${badgeClass}" style="padding: 0.25rem 0.5rem; border-radius: 4px; font-size: 0.75rem;">${statusText}</span>
+                            <span class="badge ${badgeClass}" style="padding: 0.25rem 0.55rem; border-radius: 6px; font-size: 0.75rem;">${statusText}</span>
                         </div>
                     </div>
+                    ${buildOrderTimelineHtml(order.status)}
                     <div style="display: flex; flex-direction: column; gap: 0.6rem; margin-bottom: 0.8rem;">
                         ${order.items.map(item => `
-                            <div style="display: flex; align-items: center; gap: 0.8rem; background: var(--bg-primary); padding: 0.5rem 0.8rem; border-radius: 8px; border: 1px solid var(--border-color);">
+                            <div style="display: flex; align-items: center; gap: 0.8rem; background: var(--bg-primary); padding: 0.55rem 0.8rem; border-radius: 8px; border: 1px solid var(--border-color);">
                                 <div style="width: 50px; height: 38px; background: #ffffff; border-radius: 4px; padding: 2px; display: flex; align-items: center; justify-content: center; overflow: hidden; flex-shrink: 0;">
-                                    <img src="${item.image_url || '/assets/prada_front.jpg'}" alt="${escapeHtml(item.name)}" style="max-width: 100%; max-height: 100%; object-fit: contain;">
+                                    <img src="${escapeHtml(item.image_url || '/assets/prada_front.jpg')}" alt="${escapeHtml(item.name)}" style="max-width: 100%; max-height: 100%; object-fit: contain;">
                                 </div>
                                 <div style="flex: 1; min-width: 0;">
                                     <div style="color: var(--text-primary); font-weight: 600; font-size: 0.88rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escapeHtml(item.name)}</div>
-                                    <div style="font-size: 0.78rem; color: var(--text-secondary);">${escapeHtml(item.lens_type || '')} <span style="font-weight: 600; color: var(--text-primary);">x${item.quantity}</span></div>
+                                    <div style="font-size: 0.78rem; color: var(--text-secondary);">${escapeHtml(item.lens_type || '')}${item.lens_index && item.lens_index !== '1.56' ? ` (Index ${escapeHtml(item.lens_index)})` : ''} <span style="font-weight: 600; color: var(--text-primary);">x${item.quantity}</span></div>
+                                    ${item.prescription ? `<div style="font-size:0.72rem;color:var(--accent);margin-top:2px;">ค่าสายตา: R ${escapeHtml(item.prescription.sphere_right)}/${escapeHtml(item.prescription.cylinder_right)} | L ${escapeHtml(item.prescription.sphere_left)}/${escapeHtml(item.prescription.cylinder_left)} | PD ${escapeHtml(item.prescription.pd)}mm</div>` : ''}
                                 </div>
                                 <div style="font-size: 0.85rem; font-weight: 600; color: var(--text-primary);">
                                     ${parseFloat(item.unit_price * item.quantity).toLocaleString()} ฿
@@ -1306,18 +1744,30 @@ async function openOrdersModal() {
                             </div>
                         `).join('')}
                     </div>
-                    <div style="font-size: 0.8rem; color: var(--text-secondary); background-color: var(--bg-primary); padding: 0.6rem; border-radius: 8px; margin-bottom: 0.6rem; line-height: 1.5;">
+                    <div style="font-size: 0.8rem; color: var(--text-secondary); background-color: var(--bg-primary); padding: 0.65rem; border-radius: 8px; margin-bottom: 0.6rem; line-height: 1.5;">
                         <strong>ที่อยู่จัดส่ง:</strong> ${escapeHtml(order.shipping_name || 'ไม่ระบุ')} (${escapeHtml(order.shipping_phone || 'ไม่ระบุ')})<br>
                         ${escapeHtml(order.shipping_address || 'ไม่ระบุที่อยู่')}<br>
                         <strong>ช่องทางการชำระเงิน:</strong> ${paymentMethodText}
                         ${slipHtml}
                         ${trackingHtml}
                     </div>
-                    <div style="display: flex; justify-content: space-between; align-items: center; padding-top: 0.5rem; border-top: 1px solid var(--border-color); margin-top: 0.6rem;">
-                        <span style="font-size: 0.85rem; color: var(--text-secondary);">ยอดรวมทั้งสิ้น:</span>
-                        <span style="font-weight: 700; color: var(--accent); font-size: 1.1rem; font-family: var(--font-heading);">${parseFloat(order.total).toLocaleString()} ฿</span>
+                    <div style="display: flex; justify-content: space-between; align-items: center; padding-top: 0.55rem; border-top: 1px solid var(--border-color); margin-top: 0.5rem; flex-wrap: wrap; gap: 0.5rem;">
+                        <div>
+                            ${couponHtml}
+                            ${cancelBtnHtml}
+                        </div>
+                        <div style="text-align: right;">
+                            <span style="font-size: 0.82rem; color: var(--text-secondary); margin-right: 6px;">ยอดรวมทั้งสิ้น:</span>
+                            <span style="font-weight: 700; color: var(--accent); font-size: 1.1rem; font-family: var(--font-heading);">${parseFloat(order.total).toLocaleString()} ฿</span>
+                        </div>
                     </div>
                 `;
+                card.querySelectorAll('[data-slip-url]').forEach(el => {
+                    el.addEventListener('click', () => viewOrderSlip(el.getAttribute('data-slip-url')));
+                });
+                card.querySelectorAll('[data-copy-track]').forEach(el => {
+                    el.addEventListener('click', () => copyTrackingNumber(el.getAttribute('data-copy-track')));
+                });
                 listDiv.appendChild(card);
             });
 
@@ -1807,7 +2257,10 @@ function renderReviewsGrid(reviews) {
                     }
                 </div>
                 <div class="review-details">
-                    <h5 style="margin: 0 0 0.4rem 0; font-size: 0.95rem; font-weight: 600;">${escapeHtml(rev.user_name)}</h5>
+                    <div style="display:flex; align-items:center; gap:0.45rem; flex-wrap:wrap; margin-bottom:0.25rem;">
+                        <h5 style="margin: 0; font-size: 0.95rem; font-weight: 600;">${escapeHtml(rev.user_name)}</h5>
+                        ${rev.verified_purchase ? '<span class="verified-badge"><ion-icon name="checkmark-circle"></ion-icon> ผู้ซื้อจริง</span>' : ''}
+                    </div>
                     <span style="font-size: 0.75rem; color: var(--text-secondary); display: block;">${escapeHtml(rev.product_name || 'แว่นตาทั่วไป')}</span>
                 </div>
             </div>
@@ -2427,3 +2880,363 @@ function generateMockSlip(amount) {
 
     return canvas.toDataURL('image/png');
 }
+
+
+// ==========================================
+// WISHLIST DRAWER & COMPARE FRAMES TRAY (Shared across Storefront & Product Page)
+// ==========================================
+function toggleProductWishlist(productId, event) {
+    if (event) event.stopPropagation();
+    const pid = Number(productId);
+    if (!pid) return;
+    const ids = getWishlistIds();
+    const idx = ids.indexOf(pid);
+    const prod = allProducts.find(p => Number(p.id) === pid);
+    if (idx > -1) {
+        ids.splice(idx, 1);
+        if (typeof showToast === 'function') showToast(`นำ "${prod?.name || 'สินค้า'}" ออกจากรายการโปรดแล้ว`, 'info');
+    } else {
+        ids.push(pid);
+        if (typeof showToast === 'function') showToast(`บันทึก "${prod?.name || 'สินค้า'}" ลงรายการโปรดแล้ว ❤️`, 'success');
+    }
+    saveWishlistIds(ids);
+    if (document.getElementById('products-list')) {
+        applyFilters();
+    }
+    if (document.getElementById('wishlist-drawer-backdrop')?.classList.contains('open')) {
+        renderWishlistDrawerBody();
+    }
+}
+window.toggleProductWishlist = toggleProductWishlist;
+
+function ensureWishlistDrawer() {
+    if (document.getElementById('wishlist-drawer-backdrop')) return;
+    const backdrop = document.createElement('div');
+    backdrop.id = 'wishlist-drawer-backdrop';
+    backdrop.className = 'bw-drawer-backdrop';
+    backdrop.addEventListener('click', (e) => {
+        if (e.target === backdrop) closeWishlistDrawer();
+    });
+    backdrop.innerHTML = `
+        <div class="bw-drawer" role="dialog" aria-modal="true" aria-label="รายการโปรด">
+            <div class="bw-drawer-header">
+                <h3 style="margin:0; font-size:1.1rem; display:flex; align-items:center; gap:0.45rem;">
+                    <ion-icon name="heart" style="color:#e53e3e;"></ion-icon> รายการโปรดของคุณ (<span class="wishlist-count-badge">0</span>)
+                </h3>
+                <button type="button" onclick="closeWishlistDrawer()" style="background:none;border:none;font-size:1.5rem;cursor:pointer;color:var(--text-secondary);" aria-label="ปิด">&times;</button>
+            </div>
+            <div class="bw-drawer-body" id="wishlist-drawer-body"></div>
+        </div>
+    `;
+    document.body.appendChild(backdrop);
+}
+
+async function openWishlistDrawer() {
+    ensureWishlistDrawer();
+    const backdrop = document.getElementById('wishlist-drawer-backdrop');
+    backdrop.classList.add('open');
+    lockModalScroll();
+    if (!allProducts || allProducts.length === 0) {
+        try {
+            const res = await apiFetch('/api/products');
+            const data = await res.json();
+            if (data.success && Array.isArray(data.products)) allProducts = data.products;
+        } catch (_) {}
+    }
+    renderWishlistDrawerBody();
+}
+window.openWishlistDrawer = openWishlistDrawer;
+
+function closeWishlistDrawer() {
+    const backdrop = document.getElementById('wishlist-drawer-backdrop');
+    if (backdrop) backdrop.classList.remove('open');
+    unlockModalScroll();
+}
+window.closeWishlistDrawer = closeWishlistDrawer;
+
+function renderWishlistDrawerBody() {
+    const body = document.getElementById('wishlist-drawer-body');
+    if (!body) return;
+    const ids = getWishlistIds();
+    updateWishlistBadge();
+    if (ids.length === 0) {
+        body.innerHTML = `
+            <div style="text-align:center; padding:3rem 1rem; color:var(--text-secondary);">
+                <ion-icon name="heart-outline" style="font-size:3rem; opacity:0.4;"></ion-icon>
+                <p style="margin-top:0.8rem;">ยังไม่มีแว่นตาในรายการโปรด</p>
+                <a href="/#catalog" onclick="closeWishlistDrawer()" class="btn btn-primary" style="margin-top:0.8rem; border-radius:999px; text-decoration:none; display:inline-flex;">เลือกชมแว่นตา</a>
+            </div>
+        `;
+        return;
+    }
+
+    const items = ids.map(id => allProducts.find(p => Number(p.id) === id)).filter(Boolean);
+    if (items.length === 0) {
+        body.innerHTML = `<div style="text-align:center; padding:2rem; color:var(--text-secondary);">ไม่พบข้อมูลสินค้าที่บันทึกไว้</div>`;
+        return;
+    }
+
+    body.innerHTML = items.map(prod => `
+        <div style="display:flex; gap:0.85rem; padding:0.85rem; border:1px solid var(--border-color); border-radius:12px; background:var(--bg-primary); align-items:center;">
+            <img src="${escapeHtml(prod.image_url)}" alt="${escapeHtml(prod.name)}" style="width:68px; height:52px; object-fit:contain; background:#fff; border-radius:8px; padding:4px; flex-shrink:0;" onerror="this.src='/assets/round.svg'">
+            <div style="flex:1; min-width:0;">
+                <div style="font-size:0.75rem; color:var(--text-secondary);">${escapeHtml(prod.brand)}</div>
+                <div style="font-weight:700; font-size:0.9rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(prod.name)}</div>
+                <div style="font-weight:700; color:var(--accent); font-size:0.92rem; margin-top:2px;">${Number(prod.price).toLocaleString()} ฿</div>
+                <div style="display:flex; gap:0.4rem; margin-top:0.5rem;">
+                    <a href="/product.html?id=${prod.id}" class="btn btn-primary" style="padding:0.32rem 0.65rem; font-size:0.75rem; border-radius:8px; text-decoration:none;">ดูสินค้า</a>
+                    <a href="/tryon.html?product=${prod.id}" class="btn btn-outline" style="padding:0.32rem 0.65rem; font-size:0.75rem; border-radius:8px; text-decoration:none;">ลองแว่น</a>
+                    <button type="button" onclick="toggleProductWishlist(${prod.id})" style="background:none;border:none;color:#e53e3e;font-size:0.76rem;cursor:pointer;margin-left:auto;">ลบ</button>
+                </div>
+            </div>
+        </div>
+    `).join('');
+}
+
+function saveCompareList() {
+    try {
+        localStorage.setItem(COMPARE_STORAGE_KEY, JSON.stringify(compareList));
+    } catch (_) {}
+}
+
+function toggleCompareProduct(productId, event) {
+    if (event) event.stopPropagation();
+    const pid = Number(productId);
+    if (!pid) return;
+    const idx = compareList.indexOf(pid);
+    if (idx > -1) {
+        compareList.splice(idx, 1);
+    } else {
+        if (compareList.length >= 3) {
+            if (typeof showToast === 'function') showToast('เปรียบเทียบได้สูงสุด 3 รุ่นพร้อมกันครับ', 'info');
+            return;
+        }
+        compareList.push(pid);
+        if (typeof showToast === 'function') showToast('เพิ่มเข้าแถบเปรียบเทียบแว่นแล้ว', 'success');
+    }
+    saveCompareList();
+    renderCompareTray();
+    if (document.getElementById('products-list')) {
+        applyFilters();
+    }
+}
+window.toggleCompareProduct = toggleCompareProduct;
+
+function clearCompareList() {
+    compareList = [];
+    saveCompareList();
+    renderCompareTray();
+    if (document.getElementById('products-list')) applyFilters();
+}
+window.clearCompareList = clearCompareList;
+
+function renderCompareTray() {
+    let tray = document.getElementById('compare-tray');
+    if (!tray) {
+        tray = document.createElement('div');
+        tray.id = 'compare-tray';
+        tray.className = 'compare-tray';
+        document.body.appendChild(tray);
+    }
+    const items = compareList.map(id => allProducts.find(p => Number(p.id) === Number(id))).filter(Boolean);
+    if (items.length === 0) {
+        tray.classList.remove('show');
+        return;
+    }
+    tray.classList.add('show');
+    tray.innerHTML = `
+        <div class="compare-tray-thumbs">
+            ${items.map(p => `
+                <div class="compare-thumb-pill">
+                    <img src="${escapeHtml(p.image_url)}" alt="${escapeHtml(p.name)}">
+                    <span>${escapeHtml(p.name)}</span>
+                    <button type="button" onclick="toggleCompareProduct(${p.id})" style="background:none;border:none;color:var(--text-secondary);cursor:pointer;font-size:0.9rem;padding:0;" aria-label="ลบ">&times;</button>
+                </div>
+            `).join('')}
+        </div>
+        <button type="button" class="btn btn-primary" onclick="openCompareModal()" style="padding:0.45rem 0.95rem; font-size:0.82rem; border-radius:999px; white-space:nowrap;">
+            <ion-icon name="git-compare-outline"></ion-icon> เทียบแว่น (${items.length}/3)
+        </button>
+        <button type="button" onclick="clearCompareList()" style="background:none;border:none;color:var(--text-secondary);font-size:0.8rem;cursor:pointer;">ล้าง</button>
+    `;
+}
+window.renderCompareTray = renderCompareTray;
+
+function openCompareModal() {
+    const items = compareList.map(id => allProducts.find(p => Number(p.id) === Number(id))).filter(Boolean);
+    if (items.length === 0) return;
+
+    let modal = document.getElementById('compare-frames-modal');
+    if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'compare-frames-modal';
+        modal.className = 'modal';
+        modal.innerHTML = `
+            <div class="modal-content" style="max-width: 860px; width: 95%;">
+                <span class="modal-close" onclick="closeModal('compare-frames-modal')">&times;</span>
+                <h3 style="margin-bottom: 1rem; display:flex; align-items:center; gap:0.5rem;">
+                    <ion-icon name="git-compare-outline" style="color:var(--accent);"></ion-icon> เปรียบเทียบแว่นตาแบบเคียงข้าง
+                </h3>
+                <div id="compare-table-container" style="overflow-x:auto;"></div>
+            </div>
+        `;
+        document.body.appendChild(modal);
+    }
+
+    const container = document.getElementById('compare-table-container');
+    container.innerHTML = `
+        <table class="compare-table">
+            <tbody>
+                <tr>
+                    <th>รุ่นแว่นตา</th>
+                    ${items.map(p => `
+                        <td>
+                            <img src="${escapeHtml(p.image_url)}" alt="${escapeHtml(p.name)}" style="height:70px; max-width:120px; object-fit:contain; background:#fff; border-radius:8px; padding:4px; margin-bottom:6px;">
+                            <div style="font-weight:700; font-size:0.9rem;">${escapeHtml(p.name)}</div>
+                            <div style="font-size:0.76rem; color:var(--text-secondary);">${escapeHtml(p.brand)}</div>
+                        </td>
+                    `).join('')}
+                </tr>
+                <tr>
+                    <th>ราคากรอบ</th>
+                    ${items.map(p => `<td style="font-weight:700; color:var(--accent); font-size:1rem;">${Number(p.price).toLocaleString()} ฿</td>`).join('')}
+                </tr>
+                <tr>
+                    <th>ประเภท / ทรง</th>
+                    ${items.map(p => `<td>${p.category === 'Optical' ? 'แว่นสายตา' : 'แว่นกันแดด'} • ${getThaiShape(p.frame_shape)}</td>`).join('')}
+                </tr>
+                <tr>
+                    <th>ขนาดกรอบ (mm)</th>
+                    ${items.map(p => `<td><strong>${p.lens_width_mm || 50}-${p.bridge_mm || 20}-${p.temple_mm || 145}</strong></td>`).join('')}
+                </tr>
+                <tr>
+                    <th>ความพอดี (Fit)</th>
+                    ${items.map(p => `<td>${escapeHtml(p.fit_size || 'Medium')}</td>`).join('')}
+                </tr>
+                <tr>
+                    <th>น้ำหนัก / วัสดุ</th>
+                    ${items.map(p => `<td>${Number(p.weight_g || 22).toFixed(1)} g<br><span style="font-size:0.75rem;color:var(--text-secondary);">${escapeHtml(p.material || 'Acetate / Metal')}</span></td>`).join('')}
+                </tr>
+                <tr>
+                    <th>รองรับ 3D AR</th>
+                    ${items.map(p => `<td>${p.model_3d_url ? '<span style="color:#16a34a;font-weight:700;">✓ 3D AR + 360°</span>' : '2D Try-On'}</td>`).join('')}
+                </tr>
+                <tr>
+                    <th>คะแนนรีวิว</th>
+                    ${items.map(p => `<td>${Number(p.review_count) > 0 ? `⭐ ${Number(p.avg_rating).toFixed(1)} (${p.review_count})` : 'ยังไม่มีรีวิว'}</td>`).join('')}
+                </tr>
+                <tr>
+                    <th>ดำเนินการ</th>
+                    ${items.map(p => `
+                        <td>
+                            <div style="display:flex; flex-direction:column; gap:6px;">
+                                <a href="/product.html?id=${p.id}" class="btn btn-primary" style="padding:0.4rem 0.7rem; font-size:0.78rem; text-decoration:none; justify-content:center;">ดูรายละเอียด</a>
+                                <a href="/tryon.html?product=${p.id}" class="btn btn-outline" style="padding:0.4rem 0.7rem; font-size:0.78rem; text-decoration:none; justify-content:center;">ลองแว่น AR</a>
+                            </div>
+                        </td>
+                    `).join('')}
+                </tr>
+            </tbody>
+        </table>
+    `;
+    modal.style.display = 'flex';
+    lockModalScroll();
+}
+window.openCompareModal = openCompareModal;
+
+
+// ==========================================
+// CUSTOM ANIMATED PILL DROPDOWNS (Upgrades all .catalog-select elements)
+// ==========================================
+function initCustomSelects() {
+    const selects = document.querySelectorAll('select.catalog-select');
+    selects.forEach(select => {
+        if (select.dataset.bwEnhanced === '1') return;
+        select.dataset.bwEnhanced = '1';
+
+        const wrap = document.createElement('div');
+        wrap.className = 'bw-select-wrap';
+        select.parentNode.insertBefore(wrap, select);
+        wrap.appendChild(select);
+        select.classList.add('bw-select-native');
+
+        const trigger = document.createElement('button');
+        trigger.type = 'button';
+        trigger.className = 'bw-select-trigger';
+        trigger.setAttribute('aria-haspopup', 'listbox');
+        trigger.setAttribute('aria-expanded', 'false');
+
+        const labelSpan = document.createElement('span');
+        labelSpan.className = 'bw-select-label';
+
+        const chevron = document.createElement('span');
+        chevron.className = 'bw-select-chevron';
+        chevron.innerHTML = '<ion-icon name="chevron-down-outline"></ion-icon>';
+
+        trigger.appendChild(labelSpan);
+        trigger.appendChild(chevron);
+
+        const menu = document.createElement('div');
+        menu.className = 'bw-select-menu';
+        menu.setAttribute('role', 'listbox');
+
+        const syncOptions = () => {
+            const selectedOpt = select.options[select.selectedIndex];
+            labelSpan.innerText = selectedOpt ? selectedOpt.text : '';
+            menu.innerHTML = '';
+            Array.from(select.options).forEach((opt, idx) => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = `bw-select-option ${idx === select.selectedIndex ? 'selected' : ''}`;
+                btn.setAttribute('role', 'option');
+                btn.innerHTML = `<span>${escapeHtml(opt.text)}</span><ion-icon name="checkmark-outline" class="bw-select-check"></ion-icon>`;
+                btn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    select.selectedIndex = idx;
+                    select.dispatchEvent(new Event('change', { bubbles: true }));
+                    syncOptions();
+                    wrap.classList.remove('open');
+                    trigger.setAttribute('aria-expanded', 'false');
+                });
+                menu.appendChild(btn);
+            });
+        };
+
+        syncOptions();
+
+        trigger.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const isOpen = wrap.classList.contains('open');
+            document.querySelectorAll('.bw-select-wrap.open').forEach(other => {
+                other.classList.remove('open');
+                other.querySelector('.bw-select-trigger')?.setAttribute('aria-expanded', 'false');
+            });
+            if (!isOpen) {
+                wrap.classList.add('open');
+                trigger.setAttribute('aria-expanded', 'true');
+            }
+        });
+
+        wrap.appendChild(trigger);
+        wrap.appendChild(menu);
+    });
+
+    if (!window.__bwSelectGlobalListener) {
+        window.__bwSelectGlobalListener = true;
+        document.addEventListener('click', () => {
+            document.querySelectorAll('.bw-select-wrap.open').forEach(w => {
+                w.classList.remove('open');
+                w.querySelector('.bw-select-trigger')?.setAttribute('aria-expanded', 'false');
+            });
+        });
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                document.querySelectorAll('.bw-select-wrap.open').forEach(w => {
+                    w.classList.remove('open');
+                    w.querySelector('.bw-select-trigger')?.setAttribute('aria-expanded', 'false');
+                });
+            }
+        });
+    }
+}
+window.initCustomSelects = initCustomSelects;

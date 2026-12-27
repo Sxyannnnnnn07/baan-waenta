@@ -18,7 +18,9 @@ test.before(async () => {
 });
 
 test.after(async () => {
+    if (server?.closeAllConnections) server.closeAllConnections();
     if (server) await new Promise(resolve => server.close(resolve));
+    if (app._test?.dbPool) await app._test.dbPool.end();
 });
 
 for (const route of [

@@ -50,12 +50,15 @@
         </a>
         <ul class="nav-links">
             <li><a href="/" class="active">หน้าแรก</a></li>
+            <li><a href="/tryon.html">AI สแกนหน้า</a></li>
             <li class="dropdown">
                 <a href="javascript:void(0)" class="dropdown-trigger">
                     บริการของร้าน <ion-icon name="chevron-down-outline" style="font-size: 0.8rem; margin-left: 2px; vertical-align: middle;"></ion-icon>
                 </a>
                 <ul class="dropdown-menu">
                     <li><a href="/#catalog">รายการแว่นตาทั้งหมด</a></li>
+                    <li><a href="/coupons.html">เก็บโค้ดส่วนลด (Voucher)</a></li>
+                    <li><a href="/tryon.html">AI วิเคราะห์รูปหน้า & วัดค่า PD</a></li>
                     <li><a href="javascript:void(0)" onclick="goToRandomProduct()">สุ่มเลือกแว่นตา</a></li>
                     <li id="admin-nav" style="display: none;"><a href="/admin.html">แดชบอร์ดแอดมิน</a></li>
                 </ul>
@@ -65,7 +68,11 @@
             <button class="btn btn-outline" id="theme-toggle-btn" onclick="toggleTheme()" style="border-radius: 50%; width: 40px; height: 40px; padding: 0; display: flex; align-items: center; justify-content: center;" title="สลับโหมดมืด-สว่าง">
                 <ion-icon id="theme-icon" name="moon-outline" style="font-size: 1.25rem;"></ion-icon>
             </button>
-            <button class="btn btn-outline" id="orders-history-btn" onclick="openOrdersModal()" style="display: none; margin-right: 0.5rem; border-radius: 30px;">
+            <button class="btn btn-outline" id="wishlist-nav-btn" onclick="openWishlistDrawer()" style="border-radius: 30px; position: relative;" title="รายการโปรดที่บันทึกไว้">
+                <ion-icon name="heart-outline"></ion-icon>
+                <span class="hide-sm-label">โปรด</span> (<span id="wishlist-count">0</span>)
+            </button>
+            <button class="btn btn-outline" id="orders-history-btn" onclick="openOrdersModal()" style="display: none; border-radius: 30px;">
                 <ion-icon name="list-outline"></ion-icon> ประวัติการสั่งซื้อ
             </button>
             <button class="btn btn-outline" id="cart-btn" onclick="openCartModal()" style="border-radius: 30px;">
@@ -96,7 +103,10 @@
                 </button>
                 <div class="mobile-cat-dropdown-menu" id="mobile-cat-dropdown-menu">
                     <a href="/"><ion-icon name="home-outline"></ion-icon> หน้าแรก</a>
+                    <a href="/tryon.html"><ion-icon name="sparkles-outline"></ion-icon> AI วิเคราะห์รูปหน้า & วัด PD</a>
+                    <a href="/coupons.html"><ion-icon name="pricetag-outline"></ion-icon> เก็บโค้ดส่วนลด</a>
                     <a href="/#catalog" onclick="closeMobileCategoryMenu()"><ion-icon name="grid-outline"></ion-icon> รายการแว่นตาทั้งหมด</a>
+                    <a href="javascript:void(0)" onclick="openWishlistDrawer(); closeMobileCategoryMenu();"><ion-icon name="heart-outline"></ion-icon> รายการโปรด</a>
                     <a href="javascript:void(0)" onclick="goToRandomProduct(); closeMobileCategoryMenu();"><ion-icon name="shuffle-outline"></ion-icon> สุ่มเลือกแว่นตา</a>
                 </div>
             </div>
@@ -114,12 +124,19 @@
             <img src="/assets/logo.png" alt="บ้านแว่นตา Logo" class="hero-logo-img" style="max-width: 280px; width: 100%; height: auto;">
         </div>
         <p data-aos="fade-up" data-aos-delay="400" data-aos-duration="1000">ร้านแว่นตายุคใหม่ที่ผสานเทคโนโลยีสั่งตัดเลนส์และการลองแว่นตาออนไลน์อัจฉริยะ ค้นหาแว่นคู่ใจที่เข้ากับใบหน้าคุณที่สุดได้แล้ววันนี้</p>
-        <div class="hero-actions" data-aos="fade-up" data-aos-delay="600" data-aos-duration="1000">
-            <button type="button" onclick="goToRandomProduct()" class="btn btn-primary btn-lg" style="border-radius: 30px; display: inline-flex; align-items: center; gap: 0.5rem; cursor: pointer;">
+        <div class="hero-actions" data-aos="fade-up" data-aos-delay="600" data-aos-duration="1000" style="display: flex; justify-content: center; flex-wrap: wrap; gap: 0.75rem;">
+            <a href="/tryon.html" class="btn btn-primary btn-lg" style="border-radius: 30px; display: inline-flex; align-items: center; gap: 0.5rem; text-decoration: none;">
+                <ion-icon name="sparkles-outline" style="font-size: 1.25rem;"></ion-icon>
+                <span>สแกนหน้า AI แนะนำแว่น & วัด PD</span>
+            </a>
+            <button type="button" onclick="goToRandomProduct()" class="btn btn-secondary btn-lg" style="border-radius: 30px; display: inline-flex; align-items: center; gap: 0.5rem; cursor: pointer;">
                 <ion-icon name="shuffle-outline" style="font-size: 1.25rem;"></ion-icon>
                 <span>สุ่มเลือกแว่นตา</span>
             </button>
-            <a href="#catalog" class="btn btn-secondary btn-lg" style="margin-left: 1rem; border-radius: 30px;">เลือกซื้อแว่นตา</a>
+            <a href="/coupons.html" class="btn btn-outline btn-lg" style="border-radius: 30px; text-decoration: none; display: inline-flex; align-items: center; gap: 0.45rem;">
+                <ion-icon name="pricetag-outline" style="font-size: 1.15rem;"></ion-icon>
+                <span>เก็บคูปอง</span>
+            </a>
         </div>
     </header>
 
@@ -144,17 +161,34 @@
             <!-- Divider Line -->
             <div style="height: 1px; background-color: var(--border-color); width: 100%;"></div>
 
-            <!-- Row 2: Frame Shape Filters -->
-            <div style="display: flex; align-items: center; gap: 1rem; flex-wrap: wrap;">
-                <span style="font-size: 0.85rem; font-weight: 600; color: var(--text-secondary); display: inline-flex; align-items: center; gap: 0.25rem;">
-                    <ion-icon name="funnel-outline"></ion-icon> คัดกรองตามรูปทรงแว่นตา:
-                </span>
-                <div class="filter-group" style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
-                    <button class="filter-btn shape-filter-btn active" style="padding: 0.4rem 0.8rem; font-size: 0.8rem;" onclick="filterShape('All', this)">ทรงทั้งหมด</button>
-                    <button class="filter-btn shape-filter-btn" style="padding: 0.4rem 0.8rem; font-size: 0.8rem;" onclick="filterShape('Round', this)">ทรงกลม (Round)</button>
-                    <button class="filter-btn shape-filter-btn" style="padding: 0.4rem 0.8rem; font-size: 0.8rem;" onclick="filterShape('Square', this)">ทรงเหลี่ยม (Square)</button>
-                    <button class="filter-btn shape-filter-btn" style="padding: 0.4rem 0.8rem; font-size: 0.8rem;" onclick="filterShape('CatEye', this)">ทรงแคทอาย (CatEye)</button>
-                    <button class="filter-btn shape-filter-btn" style="padding: 0.4rem 0.8rem; font-size: 0.8rem;" onclick="filterShape('Oval', this)">ทรงรี (Oval)</button>
+            <!-- Row 2: Frame Shape, Price & Sorting -->
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap;">
+                <div style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
+                    <span style="font-size: 0.85rem; font-weight: 600; color: var(--text-secondary); display: inline-flex; align-items: center; gap: 0.25rem;">
+                        <ion-icon name="funnel-outline"></ion-icon> รูปทรง:
+                    </span>
+                    <div class="filter-group" style="display: flex; gap: 0.45rem; flex-wrap: wrap;">
+                        <button class="filter-btn shape-filter-btn active" style="padding: 0.4rem 0.8rem; font-size: 0.8rem;" onclick="filterShape('All', this)">ทรงทั้งหมด</button>
+                        <button class="filter-btn shape-filter-btn" style="padding: 0.4rem 0.8rem; font-size: 0.8rem;" onclick="filterShape('Round', this)">ทรงกลม (Round)</button>
+                        <button class="filter-btn shape-filter-btn" style="padding: 0.4rem 0.8rem; font-size: 0.8rem;" onclick="filterShape('Square', this)">ทรงเหลี่ยม (Square)</button>
+                        <button class="filter-btn shape-filter-btn" style="padding: 0.4rem 0.8rem; font-size: 0.8rem;" onclick="filterShape('CatEye', this)">ทรงแคทอาย (CatEye)</button>
+                        <button class="filter-btn shape-filter-btn" style="padding: 0.4rem 0.8rem; font-size: 0.8rem;" onclick="filterShape('Oval', this)">ทรงรี (Oval)</button>
+                    </div>
+                </div>
+                <div style="display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;">
+                    <select id="price-filter" onchange="handlePriceFilterChange(event)" aria-label="กรองช่วงราคา" class="catalog-select">
+                        <option value="all">ทุกช่วงราคา</option>
+                        <option value="under1500">ไม่เกิน 1,500 ฿</option>
+                        <option value="1500to5000">1,500 – 5,000 ฿</option>
+                        <option value="over5000">มากกว่า 5,000 ฿</option>
+                    </select>
+                    <select id="sort-select" onchange="handleSortChange(event)" aria-label="เรียงลำดับสินค้า" class="catalog-select">
+                        <option value="default">เรียงตาม: แนะนำ</option>
+                        <option value="price-asc">ราคา: ต่ำ → สูง</option>
+                        <option value="price-desc">ราคา: สูง → ต่ำ</option>
+                        <option value="rating-desc">คะแนนรีวิวสูงสุด</option>
+                        <option value="newest">มาใหม่ล่าสุด</option>
+                    </select>
                 </div>
             </div>
         </div>

@@ -4,6 +4,8 @@ const http = require('node:http');
 const bcrypt = require('bcryptjs');
 const mysql = require('mysql2/promise');
 require('dotenv').config();
+process.env.DISABLE_REAL_EMAIL = '1';
+process.env.NODE_ENV = 'test';
 
 const app = require('../server');
 

@@ -57,12 +57,15 @@
         </a>
         <ul class="nav-links">
             <li><a href="/">หน้าแรก</a></li>
+            <li><a href="/tryon.html">AI สแกนหน้า</a></li>
             <li class="dropdown">
                 <a href="javascript:void(0)" class="dropdown-trigger">
                     บริการของร้าน <ion-icon name="chevron-down-outline" style="font-size: 0.8rem; margin-left: 2px; vertical-align: middle;"></ion-icon>
                 </a>
                 <ul class="dropdown-menu">
                     <li><a href="/#catalog">รายการแว่นตาทั้งหมด</a></li>
+                    <li><a href="/coupons.html">เก็บโค้ดส่วนลด (Voucher)</a></li>
+                    <li><a href="/tryon.html">AI วิเคราะห์รูปหน้า & วัดค่า PD</a></li>
                     <li><a href="javascript:void(0)" onclick="goToRandomProduct()">สุ่มเลือกแว่นตา</a></li>
                     <li id="admin-nav" style="display: none;"><a href="/admin.html">แดชบอร์ดแอดมิน</a></li>
                 </ul>
@@ -72,7 +75,11 @@
             <button class="btn btn-outline" id="theme-toggle-btn" onclick="toggleTheme()" style="border-radius: 50%; width: 40px; height: 40px; padding: 0; display: flex; align-items: center; justify-content: center;" title="สลับโหมดมืด-สว่าง">
                 <ion-icon id="theme-icon" name="moon-outline" style="font-size: 1.25rem;"></ion-icon>
             </button>
-            <button class="btn btn-outline" id="orders-history-btn" onclick="openOrdersModal()" style="display: none; margin-right: 0.5rem; border-radius: 30px;">
+            <button class="btn btn-outline" id="wishlist-nav-btn" onclick="openWishlistDrawer()" style="border-radius: 30px;" title="รายการโปรดที่บันทึกไว้">
+                <ion-icon name="heart-outline"></ion-icon>
+                <span class="hide-sm-label">โปรด</span> (<span id="wishlist-count">0</span>)
+            </button>
+            <button class="btn btn-outline" id="orders-history-btn" onclick="openOrdersModal()" style="display: none; border-radius: 30px;">
                 <ion-icon name="list-outline"></ion-icon> ประวัติการสั่งซื้อ
             </button>
             <button class="btn btn-outline" id="cart-btn" onclick="openCartModal()" style="border-radius: 30px;">
@@ -141,178 +148,269 @@
                     </div>
 
                     <div class="gallery-main-display">
-                        <div class="gallery-main-viewport" id="product-carousel-view">
+                        <div class="gallery-main-viewport gallery-interactive-stage" id="product-carousel-view">
                             <img src="" alt="แว่นตา" id="product-page-main-img" class="gallery-main-img">
+                            <button type="button" class="gallery-nav-arrow prev" onclick="navigateProductImage(-1, event)" aria-label="รูปก่อนหน้า">
+                                <ion-icon name="chevron-back-outline"></ion-icon>
+                            </button>
+                            <button type="button" class="gallery-nav-arrow next" onclick="navigateProductImage(1, event)" aria-label="รูปถัดไป">
+                                <ion-icon name="chevron-forward-outline"></ion-icon>
+                            </button>
+                            <div class="gallery-hud-bottom">
+                                <span class="gallery-angle-pill" id="gallery-angle-pill">1 / 5 • ด้านหน้า</span>
+                                <button type="button" class="gallery-zoom-btn" onclick="openProductLightbox(event)" title="ขยายดูภาพเต็มจอ">
+                                    <ion-icon name="expand-outline"></ion-icon>
+                                </button>
+                            </div>
                         </div>
+                        <div class="gallery-dots-bar" id="gallery-dots-bar"></div>
                     </div>
                 </div>
 
             </div>
 
-            <!-- Right Side: Product Details & Configurator -->
-            <div class="product-page-details" data-aos="fade-left">
-                <div class="product-brand-tag" id="product-brand">Ray-Ban</div>
-                <h1 class="product-title" id="product-name">กำลังโหลดข้อมูลแว่นตา...</h1>
-                
-                <div class="product-meta-row" style="align-items: center; flex-wrap: wrap;">
-                    <span class="meta-tag" id="product-shape-tag">ทรง: ทรงกลม</span>
-                    <span class="meta-tag" id="product-sku-tag">รหัสสินค้า: #BW-001</span>
-                    <span class="gallery-stock-badge" id="product-stock-badge" style="margin-left: auto;">มีสินค้าพร้อมส่งในคลัง</span>
+            <!-- Right Side: Redesigned Clean Luxury Product Details -->
+            <div class="product-page-details pd-redesign" data-aos="fade-left">
+                <!-- Top Brand & Stock Line -->
+                <div class="pd-top-row">
+                    <div class="product-brand-tag" id="product-brand" style="margin: 0;">Ray-Ban</div>
+                    <span class="gallery-stock-badge" id="product-stock-badge">มีสินค้าพร้อมส่งในคลัง</span>
                 </div>
 
-                <!-- Extra Links: VTO & 3D Model -->
-                <div class="product-secondary-actions">
-                    <button type="button" id="product-vto-link" class="action-card-btn" onclick="openAR3DModal('ar')">
-                        <div class="action-card-icon">
-                            <ion-icon name="camera-outline"></ion-icon>
-                        </div>
-                        <div class="action-card-text">
-                            <strong>ลองแว่นตาเสมือนจริง (Virtual Try-On)</strong>
-                            <span>สแกนใบหน้าและสวมแว่นตาแบบ Realtime 60 FPS</span>
-                        </div>
-                        <ion-icon name="chevron-forward-outline" class="action-card-arrow"></ion-icon>
-                    </button>
-                    <button type="button" id="product-3d-btn" class="action-card-btn" onclick="openAR3DModal('3d')" style="display: none;">
-                        <div class="action-card-icon">
-                            <ion-icon name="cube-outline"></ion-icon>
-                        </div>
-                        <div class="action-card-text">
-                            <strong>ดูโมเดล 3D (360°)</strong>
-                            <span>หมุนดูวัสดุและกรอบแว่น 360 องศา</span>
-                        </div>
-                    </button>
-                </div>
+                <!-- Product Title -->
+                <h1 class="product-title" id="product-name" style="margin: 0.35rem 0 0.65rem;">กำลังโหลดข้อมูลแว่นตา...</h1>
 
-                <!-- Price Section -->
-                <div class="product-price-section">
-                    <div class="current-price-display">
+                <!-- Hero Price Right Under Title -->
+                <div class="pd-price-hero">
+                    <div class="current-price-display" style="margin: 0;">
                         <span class="price-number" id="product-total-price">0</span>
                         <span class="currency-symbol">บาท</span>
                     </div>
-                    <div class="price-subnote" id="product-price-subnote">ราคารวมเลนส์ที่เลือกเรียบร้อยแล้ว</div>
+                    <div class="price-subnote" id="product-price-subnote" style="margin: 0;">ราคารวมเลนส์ที่เลือกเรียบร้อยแล้ว</div>
                 </div>
 
-                <p class="product-description" id="product-description">
+                <!-- Compact Spec Pills -->
+                <div class="pd-meta-pills">
+                    <span class="meta-tag" id="product-shape-tag">ทรง: ทรงกลม</span>
+                    <span class="meta-tag" id="product-sku-tag">รหัส: #BW-001</span>
+                    <span class="meta-tag" id="frame-fit-badge">ความพอดี: Medium</span>
+                </div>
+
+                <!-- Compact 1-Row Interactive Smart Tools Bar -->
+                <div class="pd-smart-tools-bar">
+                    <button type="button" id="product-vto-link" class="pd-tool-pill primary-ar" onclick="openAR3DModal('ar')">
+                        <ion-icon name="camera-outline"></ion-icon>
+                        <span>ลองแว่น AR 3D</span>
+                    </button>
+                    <button type="button" id="product-3d-btn" class="pd-tool-pill" onclick="openAR3DModal('3d')" style="display: none;">
+                        <ion-icon name="cube-outline"></ion-icon>
+                        <span>โมเดล 3D 360°</span>
+                    </button>
+                    <a href="/tryon.html" id="product-vto-studio-link" class="pd-tool-pill ai-pill">
+                        <ion-icon name="sparkles-outline"></ion-icon>
+                        <span>AI วัด PD & รูปหน้า</span>
+                    </a>
+                </div>
+
+                <!-- Short Description -->
+                <p class="product-description pd-desc-compact" id="product-description">
                     กรอบแว่นตาดีไซน์พรีเมียม น้ำหนักเบา สวมใส่สบาย ออกแบบตามหลักสรีรศาสตร์ ผลิตจากวัสดุคุณภาพสูง ทนทานและยืดหยุ่นได้ดี
                 </p>
 
-                <!-- Lens Options Section -->
-                <div class="product-section-box" id="product-lens-selection-group">
-                    <div class="section-box-header">
-                        <label class="section-box-title">
-                            <ion-icon name="options-outline"></ion-icon>
-                            <span class="section-box-title-text">
-                                <span class="main-th-title">เลือกประเภทเลนส์</span>
-                                <span class="sub-en-title">(Lens Options)</span>
-                            </span>
-                        </label>
-                        <span class="active-lens-indicator" id="product-active-lens-name">เลนส์ธรรมดา</span>
+                <!-- Sleek Compact Frame Fit & Dimensions Bar -->
+                <div class="pd-specs-card" id="frame-fit-card">
+                    <div class="pd-specs-top">
+                        <span><ion-icon name="resize-outline" style="color: var(--accent); vertical-align: -2px;"></ion-icon> ขนาดกรอบ <strong id="frame-size-code">50-20-145 mm</strong></span>
+                        <span class="pd-specs-mat"><strong id="frame-material-text">Acetate / Metal</strong> • <strong id="frame-weight-text">22.0 g</strong></span>
                     </div>
-
-                    <div class="lens-cards-grid">
-                        <div class="lens-card active" onclick="selectPageLens(1)" id="page-lens-card-1">
-                            <div class="lens-card-radio"></div>
-                            <div class="lens-card-info">
-                                <span class="lens-card-title">เลนส์ธรรมดา (Normal Lens)</span>
-                                <span class="lens-card-desc">เลนส์ใสมาตรฐาน สำหรับใช้งานทั่วไป</span>
-                            </div>
-                            <span class="lens-card-price">+0 ฿</span>
-                        </div>
-                        <div class="lens-card" onclick="selectPageLens(2)" id="page-lens-card-2">
-                            <div class="lens-card-radio"></div>
-                            <div class="lens-card-info">
-                                <span class="lens-card-title">เลนส์กรองแสงสีฟ้า (Blue Block)</span>
-                                <span class="lens-card-desc">ตัดแสงสีฟ้าจากจอคอมพิวเตอร์และมือถือ 95%</span>
-                            </div>
-                            <span class="lens-card-price">+500 ฿</span>
-                        </div>
-                        <div class="lens-card" onclick="selectPageLens(3)" id="page-lens-card-3">
-                            <div class="lens-card-radio"></div>
-                            <div class="lens-card-info">
-                                <span class="lens-card-title">เลนส์ปรับแสงออโต้ (Photochromic)</span>
-                                <span class="lens-card-desc">เปลี่ยนสีเข้มขึ้นอัตโนมัติเมื่อออกแดด UV</span>
-                            </div>
-                            <span class="lens-card-price">+1,000 ฿</span>
-                        </div>
+                    <div class="pd-specs-3col">
+                        <div class="pd-spec-item"><strong id="fit-lens-width">50 mm</strong><span>กว้างเลนส์</span></div>
+                        <div class="pd-spec-item"><strong id="fit-bridge-width">20 mm</strong><span>สะพานจมูก</span></div>
+                        <div class="pd-spec-item"><strong id="fit-temple-length">145 mm</strong><span>ความยาวขา</span></div>
                     </div>
                 </div>
 
-                <!-- Hidden select for compatibility -->
-                <select id="lens-type-select" style="display: none;" onchange="updatePageLensPricing()">
-                    <option value="1" data-addon="0">เลนส์ธรรมดา (Normal Lens) +0 บาท</option>
-                    <option value="2" data-addon="500">เลนส์กรองแสงสีฟ้า (Blue Block) +500 บาท</option>
-                    <option value="3" data-addon="1000">เลนส์ปรับแสงออโต้ตามแดด (Photochromic) +1000 บาท</option>
-                </select>
-                <span id="lens-total-price" style="display: none;">0</span>
-
-                <!-- Realtime Lens Simulator Section -->
-                <div class="product-section-box" id="lens-simulator-container">
-                    <div class="section-box-header">
-                        <label class="section-box-title">
-                            <ion-icon name="sparkles-outline" style="color: #3182ce;"></ion-icon>
-                            <span class="section-box-title-text">
-                                <span class="main-th-title">ระบบจำลองเลนส์อัจฉริยะ</span>
-                                <span class="sub-en-title">(Lens Simulator)</span>
+                <!-- Collapsible Optical Customizer Stack (All collapsed by default — check to expand) -->
+                <div class="optical-options-stack">
+                    <!-- 1. Lens Options Checkbox Card -->
+                    <div class="product-section-box optical-toggle-card" id="product-lens-selection-group">
+                        <label class="optical-toggle-header" for="toggle-lens-options-check">
+                            <span class="optical-toggle-left">
+                                <input type="checkbox" id="toggle-lens-options-check" onchange="toggleOpticalSection('lens')" class="custom-checkbox">
+                                <ion-icon name="options-outline" style="color: var(--accent); font-size: 1.1rem;"></ion-icon>
+                                <span>อัปเกรดประเภทเลนส์ <small>(กรองแสงฟ้า / ปรับแสงออโต้)</small></span>
                             </span>
+                            <span class="active-lens-indicator" id="product-active-lens-name">เลนส์ธรรมดา (+0฿)</span>
                         </label>
-                        <span class="badge-tag live-badge">Live Preview</span>
+
+                        <div id="lens-options-body" class="optical-toggle-body" style="display: none;">
+                            <div class="lens-cards-grid">
+                                <div class="lens-card active" onclick="selectPageLens(1)" id="page-lens-card-1">
+                                    <div class="lens-card-radio"></div>
+                                    <div class="lens-card-info">
+                                        <span class="lens-card-title">เลนส์ธรรมดา (Normal Lens)</span>
+                                        <span class="lens-card-desc">เลนส์ใสมาตรฐาน สำหรับใช้งานทั่วไป</span>
+                                    </div>
+                                    <span class="lens-card-price">+0 ฿</span>
+                                </div>
+                                <div class="lens-card" onclick="selectPageLens(2)" id="page-lens-card-2">
+                                    <div class="lens-card-radio"></div>
+                                    <div class="lens-card-info">
+                                        <span class="lens-card-title">เลนส์กรองแสงสีฟ้า (Blue Block)</span>
+                                        <span class="lens-card-desc">ตัดแสงสีฟ้าจากจอคอมพิวเตอร์และมือถือ 95%</span>
+                                    </div>
+                                    <span class="lens-card-price">+500 ฿</span>
+                                </div>
+                                <div class="lens-card" onclick="selectPageLens(3)" id="page-lens-card-3">
+                                    <div class="lens-card-radio"></div>
+                                    <div class="lens-card-info">
+                                        <span class="lens-card-title">เลนส์ปรับแสงออโต้ (Photochromic)</span>
+                                        <span class="lens-card-desc">เปลี่ยนสีเข้มขึ้นอัตโนมัติเมื่อออกแดด UV</span>
+                                    </div>
+                                    <span class="lens-card-price">+1,000 ฿</span>
+                                </div>
+                            </div>
+                        </div>
                     </div>
 
-                    <div class="lens-simulator-viewport">
-                        <img src="/assets/model1.jpg" id="lens-sim-bg" class="lens-sim-image" alt="จำลองมุมมองเลนส์">
-                        <div id="lens-sim-tint" class="lens-sim-tint-layer"></div>
-                        <div id="lens-sim-blue-beam" class="lens-sim-blue-beam-layer"></div>
-                        <div id="lens-sim-blocked-label" class="lens-sim-blocked-tag">บล็อกแสงสีฟ้า 95%</div>
-                        <div id="lens-sim-text" class="lens-sim-status-hud">เลนส์ธรรมดา (Normal Lens) : รับภาพปกติทั่วไป</div>
+                    <!-- 2. Lens Index Checkbox Card -->
+                    <div class="product-section-box optical-toggle-card" id="product-lens-index-group">
+                        <label class="optical-toggle-header" for="toggle-lens-index-check">
+                            <span class="optical-toggle-left">
+                                <input type="checkbox" id="toggle-lens-index-check" onchange="toggleOpticalSection('index')" class="custom-checkbox">
+                                <ion-icon name="layers-outline" style="color: var(--accent); font-size: 1.1rem;"></ion-icon>
+                                <span>เลือกดัชนีย่อบางเลนส์ <small>(Index 1.60 / 1.67 / 1.74)</small></span>
+                            </span>
+                            <span class="active-lens-indicator" id="product-active-index-name">Index 1.56 (+0฿)</span>
+                        </label>
+
+                        <div id="lens-index-body" class="optical-toggle-body" style="display: none;">
+                            <div id="lens-index-smart-tip" style="display: none; margin-bottom: 0.65rem; padding: 0.55rem 0.75rem; border-radius: 8px; background: rgba(22, 163, 74, 0.1); border: 1px solid rgba(22, 163, 74, 0.35); font-size: 0.78rem; color: #166534;"></div>
+                            <div class="lens-index-grid">
+                                <button type="button" class="lens-index-card active" id="lens-index-card-156" onclick="selectLensIndex('1.56')">
+                                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                                        <strong style="font-size:0.86rem;">Index 1.56</strong>
+                                        <span style="font-size:0.8rem; font-weight:700; color:var(--accent);">+0 ฿</span>
+                                    </div>
+                                    <span style="font-size:0.74rem; color:var(--text-secondary);">มาตรฐาน เหมาะกับสายตา 0.00 ถึง ±2.00</span>
+                                </button>
+                                <button type="button" class="lens-index-card" id="lens-index-card-160" onclick="selectLensIndex('1.60')">
+                                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                                        <strong style="font-size:0.86rem;">Index 1.60 <span class="index-rec-tag" id="rec-tag-160" style="display:none;">แนะนำ</span></strong>
+                                        <span style="font-size:0.8rem; font-weight:700; color:var(--accent);">+800 ฿</span>
+                                    </div>
+                                    <span style="font-size:0.74rem; color:var(--text-secondary);">ย่อบางลง 20% เหนียวทน เหมาะกับ ±2.00 – ±4.00</span>
+                                </button>
+                                <button type="button" class="lens-index-card" id="lens-index-card-167" onclick="selectLensIndex('1.67')">
+                                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                                        <strong style="font-size:0.86rem;">Index 1.67 <span class="index-rec-tag" id="rec-tag-167" style="display:none;">แนะนำ</span></strong>
+                                        <span style="font-size:0.8rem; font-weight:700; color:var(--accent);">+1,500 ฿</span>
+                                    </div>
+                                    <span style="font-size:0.74rem; color:var(--text-secondary);">บางพิเศษ 35% ขอบไม่หนา เหมาะกับ ±4.00 – ±6.00</span>
+                                </button>
+                                <button type="button" class="lens-index-card" id="lens-index-card-174" onclick="selectLensIndex('1.74')">
+                                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                                        <strong style="font-size:0.86rem;">Index 1.74 <span class="index-rec-tag" id="rec-tag-174" style="display:none;">แนะนำ</span></strong>
+                                        <span style="font-size:0.8rem; font-weight:700; color:var(--accent);">+2,500 ฿</span>
+                                    </div>
+                                    <span style="font-size:0.74rem; color:var(--text-secondary);">บางเฉียบ 50% (Aspheric) เหมาะกับสายตาสูง ≥ ±6.00</span>
+                                </button>
+                            </div>
+                        </div>
                     </div>
 
-                    <!-- UV Sunlight Slider controls -->
-                    <div id="lens-sim-slider-group" class="lens-uv-control" style="display: none;">
-                        <span class="uv-slider-label">ระดับแสงแดด / UV:</span>
-                        <input type="range" id="lens-uv-slider" min="0" max="100" value="0" class="uv-slider-input" oninput="updateLensSimulationSlider(this.value)">
+                    <!-- Hidden select for compatibility -->
+                    <select id="lens-type-select" style="display: none;" onchange="updatePageLensPricing()">
+                        <option value="1" data-addon="0">เลนส์ธรรมดา (Normal Lens) +0 บาท</option>
+                        <option value="2" data-addon="500">เลนส์กรองแสงสีฟ้า (Blue Block) +500 บาท</option>
+                        <option value="3" data-addon="1000">เลนส์ปรับแสงออโต้ตามแดด (Photochromic) +1000 บาท</option>
+                    </select>
+                    <span id="lens-total-price" style="display: none;">0</span>
+
+                    <!-- 3. Realtime Lens Simulator Checkbox Card -->
+                    <div class="product-section-box optical-toggle-card" id="lens-simulator-container">
+                        <label class="optical-toggle-header" for="toggle-lens-sim-check">
+                            <span class="optical-toggle-left">
+                                <input type="checkbox" id="toggle-lens-sim-check" onchange="toggleOpticalSection('sim')" class="custom-checkbox">
+                                <ion-icon name="sparkles-outline" style="color: #3182ce; font-size: 1.1rem;"></ion-icon>
+                                <span>เปิดดูระบบจำลองเลนส์อัจฉริยะ <small>(Lens Simulator)</small></span>
+                            </span>
+                            <span class="badge-tag live-badge" style="font-size: 0.72rem;">Live Preview</span>
+                        </label>
+
+                        <div id="lens-sim-body" class="optical-toggle-body" style="display: none;">
+                            <div class="sim-lens-switcher" style="display:flex; gap:0.45rem; flex-wrap:wrap; margin-bottom:0.75rem;">
+                                <button type="button" class="sim-lens-pill active" id="sim-pill-1" onclick="previewSimulatorLens(1)">เลนส์ธรรมดา</button>
+                                <button type="button" class="sim-lens-pill" id="sim-pill-2" onclick="previewSimulatorLens(2)">กรองแสงสีฟ้า (Blue Block)</button>
+                                <button type="button" class="sim-lens-pill" id="sim-pill-3" onclick="previewSimulatorLens(3)">ปรับแสงออโต้ (Photochromic)</button>
+                            </div>
+                            <div class="lens-simulator-viewport">
+                                <img src="/assets/model1.jpg" id="lens-sim-bg" class="lens-sim-image" alt="จำลองมุมมองเลนส์">
+                                <div id="lens-sim-tint" class="lens-sim-tint-layer"></div>
+                                <div id="lens-sim-blue-beam" class="lens-sim-blue-beam-layer"></div>
+                                <div id="lens-sim-blocked-label" class="lens-sim-blocked-tag">บล็อกแสงสีฟ้า 95%</div>
+                                <div id="lens-sim-text" class="lens-sim-status-hud">เลนส์ธรรมดา (Normal Lens) : รับภาพปกติทั่วไป</div>
+                            </div>
+                            <div id="lens-sim-slider-group" class="lens-uv-control" style="display: none;">
+                                <span class="uv-slider-label">ระดับแสงแดด / UV:</span>
+                                <input type="range" id="lens-uv-slider" min="0" max="100" value="0" class="uv-slider-input" oninput="updateLensSimulationSlider(this.value)">
+                            </div>
+                        </div>
                     </div>
-                </div>
 
-                <!-- Prescription Option Form -->
-                <div class="product-section-box" id="prescription-toggle-group">
-                    <label class="presc-checkbox-label">
-                        <input type="checkbox" id="enter-presc-check" onchange="togglePrescriptionFields()" class="custom-checkbox">
-                        <span>ระบุค่าสายตาสำหรับตัดเลนส์ (หากต้องการ)</span>
-                    </label>
+                    <!-- 4. Prescription Option Checkbox Card -->
+                    <div class="product-section-box optical-toggle-card" id="prescription-toggle-group">
+                        <label class="optical-toggle-header" for="enter-presc-check">
+                            <span class="optical-toggle-left">
+                                <input type="checkbox" id="enter-presc-check" onchange="togglePrescriptionFields()" class="custom-checkbox">
+                                <ion-icon name="document-text-outline" style="color: var(--accent); font-size: 1.1rem;"></ion-icon>
+                                <span>ระบุค่าสายตาสำหรับตัดเลนส์ <small>(SPH / CYL / AXIS / PD)</small></span>
+                            </span>
+                            <span class="active-lens-indicator" id="presc-status-badge" style="font-size: 0.74rem;">หากต้องการ</span>
+                        </label>
 
-                    <div id="prescription-fields" class="presc-fields-wrapper" style="display: none;">
-                        <h4 class="presc-form-heading">ใบสั่งค่าสายตา (Prescription Form)</h4>
+                        <div id="prescription-fields" class="presc-fields-wrapper optical-toggle-body" style="display: none;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem; margin-bottom:0.65rem;">
+                            <h4 class="presc-form-heading" style="margin:0;">ใบสั่งค่าสายตา (Prescription Form)</h4>
+                            <a href="/tryon.html" id="measure-pd-shortcut" style="font-size:0.78rem; color:var(--accent); font-weight:600; text-decoration:none; display:inline-flex; align-items:center; gap:3px;">
+                                <ion-icon name="scan-outline"></ion-icon> วัดค่า PD ด้วยกล้อง
+                            </a>
+                        </div>
+                        <p style="font-size:0.75rem; color:var(--text-secondary); margin:0 0 0.75rem 0; line-height:1.45;">
+                            <strong>คำอธิบาย:</strong> SPH = สายตาสั้น (-) / ยาว (+) • CYL = สายตาเอียง • AXIS = องศาเอียง (1–180 เมื่อมี CYL) • PD = ระยะห่างรูม่านตา (ค่ามาตรฐานผู้ใหญ่ 58–68 mm)
+                        </p>
                         <div class="presc-form">
                             <div class="form-group">
-                                <label>ค่าสายตาซ้าย (SPH L)</label>
-                                <input type="number" step="0.25" id="sph-left" value="0.00">
+                                <label for="sph-left">ค่าสายตาซ้าย (SPH OS)</label>
+                                <input type="number" step="0.25" id="sph-left" value="0.00" oninput="evaluateSmartLensIndex()">
                             </div>
                             <div class="form-group">
-                                <label>ค่าสายตาขวา (SPH R)</label>
-                                <input type="number" step="0.25" id="sph-right" value="0.00">
+                                <label for="sph-right">ค่าสายตาขวา (SPH OD)</label>
+                                <input type="number" step="0.25" id="sph-right" value="0.00" oninput="evaluateSmartLensIndex()">
                             </div>
                             <div class="form-group">
-                                <label>เอียงซ้าย (CYL L)</label>
+                                <label for="cyl-left">เอียงซ้าย (CYL OS)</label>
                                 <input type="number" step="0.25" id="cyl-left" value="0.00">
                             </div>
                             <div class="form-group">
-                                <label>เอียงขวา (CYL R)</label>
+                                <label for="cyl-right">เอียงขวา (CYL OD)</label>
                                 <input type="number" step="0.25" id="cyl-right" value="0.00">
                             </div>
                             <div class="form-group">
-                                <label>องศาซ้าย (AXIS L)</label>
+                                <label for="axis-left">องศาซ้าย (AXIS OS)</label>
                                 <input type="number" id="axis-left" value="0" min="0" max="180">
                             </div>
                             <div class="form-group">
-                                <label>องศาขวา (AXIS R)</label>
+                                <label for="axis-right">องศาขวา (AXIS OD)</label>
                                 <input type="number" id="axis-right" value="0" min="0" max="180">
                             </div>
                             <div class="form-group" style="grid-column: span 2;">
-                                <label>ระยะห่างรูม่านตา (PD) มิลลิเมตร</label>
+                                <label for="pd-value">ระยะห่างรูม่านตา (PD) มิลลิเมตร <span id="pd-camera-badge" style="display:none; color:#16a34a; font-weight:600;">(เติมจากกล้องวัด PD)</span></label>
                                 <input type="number" step="0.5" id="pd-value" value="62" min="40" max="80">
                             </div>
                         </div>
                     </div>
+                </div>
                 </div>
 
                 <!-- Primary Action Buttons -->
@@ -320,7 +418,10 @@
                     <button class="btn btn-primary product-add-cart-btn" id="product-add-cart-btn" onclick="addProductPageToCart()">
                         <ion-icon name="cart-outline"></ion-icon> เพิ่มลงตะกร้าสินค้า
                     </button>
-                    <button class="product-wishlist-btn" id="product-wishlist-btn" onclick="toggleProductWishlist()" title="บันทึกรายการโปรด">
+                    <button type="button" class="product-wishlist-btn" id="product-compare-btn" onclick="toggleCurrentProductCompare()" title="เพิ่มเข้าแถบเปรียบเทียบแว่น">
+                        <ion-icon name="git-compare-outline"></ion-icon>
+                    </button>
+                    <button type="button" class="product-wishlist-btn" id="product-wishlist-btn" onclick="toggleCurrentProductWishlist()" title="บันทึกรายการโปรด">
                         <ion-icon name="heart-outline" id="product-wishlist-icon"></ion-icon>
                     </button>
                 </div>
@@ -544,7 +645,7 @@
                     <button id="3d-toggle-btn" onclick="switchAR3DView('3d')">3D</button>
                 </div>
                 
-                <button class="ar-reset-btn" onclick="resetARView()">
+                <button class="ar-reset-btn" onclick="handleResetARButtonClick()" aria-label="รีเซ็ตมุมมอง AR">
                     <ion-icon name="refresh-outline"></ion-icon>
                 </button>
                 
@@ -595,7 +696,7 @@
                 </div>
 
                 <div class="ar-3d-action-area">
-                    <button class="modal-wishlist-btn" onclick="toggleProductWishlist()">
+                    <button class="modal-wishlist-btn" onclick="toggleCurrentProductWishlist()">
                         <ion-icon name="heart-outline" id="modal-wishlist-icon"></ion-icon>
                     </button>
                     

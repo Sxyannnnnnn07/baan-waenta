@@ -91,6 +91,9 @@
             </div>
         </section>
 
+        <!-- Low Stock Alert Banner -->
+        <div id="low-stock-alert-banner" style="display: none; margin-bottom: 1.5rem; padding: 0.9rem 1.2rem; border-radius: 12px; background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.35); color: #dc2626; font-size: 0.88rem; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap;"></div>
+
         <!-- 2. Visual Analytics Section (Charts) -->
         <section class="dashboard-grid" style="margin-bottom: 2rem;">
             <!-- Best Selling Frames Chart -->
@@ -122,6 +125,38 @@
                 </div>
                 <div style="position: relative; flex: 1; min-height: 270px; width: 100%; display: flex; align-items: center; justify-content: center;">
                     <canvas id="popular-lenses-chart"></canvas>
+                </div>
+            </div>
+
+            <!-- 7-Day Real Revenue Line Chart -->
+            <div class="dashboard-panel" style="display: flex; flex-direction: column;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem; flex-wrap: wrap; gap: 0.5rem;">
+                    <h3 style="margin: 0; display: flex; align-items: center; gap: 0.5rem; font-size: 1.15rem;">
+                        <ion-icon name="trending-up-outline" style="color: #10b981; font-size: 1.3rem;"></ion-icon>
+                        แนวโน้มยอดขายจริง 7 วันล่าสุด
+                    </h3>
+                    <span style="font-size: 0.8rem; color: var(--text-secondary); background: var(--accent-light); padding: 0.25rem 0.65rem; border-radius: 20px;">
+                        อัปเดตเรียลไทม์
+                    </span>
+                </div>
+                <div style="position: relative; flex: 1; min-height: 250px; width: 100%;">
+                    <canvas id="sales-trend-chart"></canvas>
+                </div>
+            </div>
+
+            <!-- Real Virtual Try-On Usage Chart -->
+            <div class="dashboard-panel" style="display: flex; flex-direction: column;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem; flex-wrap: wrap; gap: 0.5rem;">
+                    <h3 style="margin: 0; display: flex; align-items: center; gap: 0.5rem; font-size: 1.15rem;">
+                        <ion-icon name="scan-outline" style="color: #8b5cf6; font-size: 1.3rem;"></ion-icon>
+                        สถิติการลองแว่น AR แยกตามรูปทรง
+                    </h3>
+                    <span id="vto-total-badge" style="font-size: 0.8rem; color: var(--text-secondary); background: var(--accent-light); padding: 0.25rem 0.65rem; border-radius: 20px;">
+                        ลองทั้งหมด 0 ครั้ง
+                    </span>
+                </div>
+                <div style="position: relative; flex: 1; min-height: 250px; width: 100%;">
+                    <canvas id="vto-stats-chart"></canvas>
                 </div>
             </div>
         </section>
@@ -168,6 +203,34 @@
                     <div class="form-group">
                         <label for="prod-stock">จำนวนสต็อกสินค้า</label>
                         <input type="number" id="prod-stock" required placeholder="เช่น 15">
+                    </div>
+                    <div class="form-group">
+                        <label for="prod-lens-width">ความกว้างเลนส์ (mm)</label>
+                        <input type="number" id="prod-lens-width" value="50" min="35" max="75">
+                    </div>
+                    <div class="form-group">
+                        <label for="prod-bridge">สะพานจมูก (mm)</label>
+                        <input type="number" id="prod-bridge" value="20" min="12" max="30">
+                    </div>
+                    <div class="form-group">
+                        <label for="prod-temple">ความยาวขาแว่น (mm)</label>
+                        <input type="number" id="prod-temple" value="145" min="120" max="165">
+                    </div>
+                    <div class="form-group">
+                        <label for="prod-weight">น้ำหนักกรอบ (กรัม)</label>
+                        <input type="number" id="prod-weight" step="0.5" value="22.0" min="5" max="100">
+                    </div>
+                    <div class="form-group">
+                        <label for="prod-material">วัสดุกรอบแว่น</label>
+                        <input type="text" id="prod-material" value="Acetate / Metal" placeholder="เช่น Titanium, Italian Acetate">
+                    </div>
+                    <div class="form-group">
+                        <label for="prod-fit">ขนาดความพอดี (Fit)</label>
+                        <select id="prod-fit">
+                            <option value="Narrow">Narrow (หน้าเล็ก/แคบ)</option>
+                            <option value="Medium" selected>Medium (หน้ามาตรฐาน)</option>
+                            <option value="Wide">Wide (หน้ากว้าง)</option>
+                        </select>
                     </div>
                     <!-- 5 Image Upload Slots (.png only) -->
                     <div class="form-group" style="grid-column: 1 / -1; margin-top: 0.5rem;">
@@ -262,24 +325,41 @@
 
         <!-- 3. Orders Management Table -->
         <section class="dashboard-panel" style="margin-bottom: 3rem;">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem; flex-wrap: wrap; gap: 0.5rem;">
-                <h3 style="margin: 0; display: flex; align-items: center; gap: 0.5rem; font-size: 1.15rem;">
-                    <ion-icon name="list-circle-outline" style="color: var(--accent); font-size: 1.35rem;"></ion-icon>
-                    รายการสั่งตัดเลนส์และจัดส่ง
-                </h3>
-                <span style="font-size: 0.85rem; color: var(--text-secondary);">จัดการสถานะการสั่งตัดเลนส์ จัดส่งสินค้า และลบออเดอร์ออกจากระบบ</span>
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; flex-wrap: wrap; gap: 0.75rem;">
+                <div>
+                    <h3 style="margin: 0; display: flex; align-items: center; gap: 0.5rem; font-size: 1.15rem;">
+                        <ion-icon name="list-circle-outline" style="color: var(--accent); font-size: 1.35rem;"></ion-icon>
+                        รายการสั่งตัดเลนส์และจัดส่ง (Optical Fulfillment)
+                    </h3>
+                    <span style="font-size: 0.83rem; color: var(--text-secondary);">ตรวจสอบค่าสายตา พิมพ์ใบงานสั่งตัดเลนส์ อัปเดตสถานะ และส่งออกรายงาน CSV</span>
+                </div>
+                <div style="display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;">
+                    <input type="text" id="admin-order-search" placeholder="ค้นหา #ออเดอร์, ชื่อลูกค้า, เบอร์..." oninput="renderFilteredAdminOrders()" style="padding: 0.45rem 0.85rem; border: 1px solid var(--border-color); border-radius: 999px; font-size: 0.83rem; background: var(--bg-primary); color: var(--text-primary); min-width: 210px;">
+                    <select id="admin-order-status-filter" class="catalog-select" onchange="renderFilteredAdminOrders()">
+                        <option value="all">สถานะทั้งหมด</option>
+                        <option value="payment_review">รอตรวจสอบสลิป</option>
+                        <option value="pending">รอดำเนินการ (COD)</option>
+                        <option value="paid">ชำระเงินแล้ว / ตัดเลนส์</option>
+                        <option value="shipped">จัดส่งแล้ว</option>
+                        <option value="completed">สำเร็จ</option>
+                        <option value="cancelled">ยกเลิกแล้ว</option>
+                    </select>
+                    <button type="button" class="btn btn-outline" onclick="exportOrdersCSV()" style="padding: 0.45rem 0.9rem; font-size: 0.82rem; border-radius: 999px;">
+                        <ion-icon name="download-outline"></ion-icon> Export CSV
+                    </button>
+                </div>
             </div>
             <div class="admin-table-wrapper">
                 <table class="admin-table">
                     <thead>
                         <tr>
-                            <th style="width: 90px; text-align: center;">เลขออเดอร์</th>
-                            <th style="min-width: 240px;">ชื่อลูกค้า & ข้อมูลจัดส่ง</th>
-                            <th style="min-width: 230px;">แว่นตาที่สั่ง</th>
-                            <th style="min-width: 190px;">ประเภทเลนส์ที่เลือก</th>
-                            <th style="width: 140px; text-align: right;">ราคาสั่งตัดทั้งหมด</th>
-                            <th style="width: 140px; text-align: center;">สถานะจัดส่ง</th>
-                            <th style="width: 140px; text-align: center;">การดำเนินการ</th>
+                            <th style="width: 7%; text-align: center;">ออเดอร์</th>
+                            <th style="width: 24%;">ลูกค้า & ข้อมูลจัดส่ง</th>
+                            <th style="width: 20%;">แว่นตาที่สั่ง</th>
+                            <th style="width: 17%;">เลนส์ & ค่าสายตา</th>
+                            <th style="width: 10%; text-align: right;">ยอดรวม</th>
+                            <th style="width: 10%; text-align: center;">สถานะ</th>
+                            <th style="width: 12%; text-align: center;">จัดการ</th>
                         </tr>
                     </thead>
                     <tbody id="orders-list-table">
@@ -305,18 +385,74 @@
                 <table class="admin-table">
                     <thead>
                         <tr>
-                            <th style="width: 75px; text-align: center;">รหัส</th>
-                            <th style="min-width: 250px;">ชื่อรุ่นแว่นตา</th>
-                            <th style="min-width: 130px;">ยี่ห้อ</th>
-                            <th style="min-width: 140px;">หมวดหมู่</th>
-                            <th style="width: 130px; text-align: right;">ราคาสินค้า</th>
-                            <th style="width: 180px; text-align: center;">จำนวนคงเหลือ</th>
-                            <th style="width: 110px; text-align: center;">สเกล 3D</th>
-                            <th style="width: 120px; text-align: center;">การดำเนินการ</th>
+                            <th style="width: 7%; text-align: center;">รหัส</th>
+                            <th style="width: 28%;">ชื่อรุ่นแว่นตา</th>
+                            <th style="width: 13%;">ยี่ห้อ</th>
+                            <th style="width: 12%;">หมวดหมู่</th>
+                            <th style="width: 11%; text-align: right;">ราคา</th>
+                            <th style="width: 10%; text-align: center;">คงเหลือ</th>
+                            <th style="width: 8%; text-align: center;">สเกล 3D</th>
+                            <th style="width: 11%; text-align: center;">จัดการ</th>
                         </tr>
                     </thead>
                     <tbody id="products-list-table">
                         <!-- Loaded dynamically via JS -->
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- 4.5 Promo Coupons Manager -->
+        <section class="dashboard-panel" style="margin-top: 3rem;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem; flex-wrap: wrap; gap: 0.5rem;">
+                <h3 style="margin: 0; display: flex; align-items: center; gap: 0.5rem; font-size: 1.15rem;">
+                    <ion-icon name="pricetag-outline" style="color: #10b981; font-size: 1.3rem;"></ion-icon>
+                    จัดการโค้ดส่วนลดและโปรโมชัน (Promo Coupons)
+                </h3>
+                <span style="font-size: 0.85rem; color: var(--text-secondary);">สร้างหรือเปิด-ปิดโค้ดส่วนลดสำหรับลูกค้าในหน้าตะกร้าสินค้า</span>
+            </div>
+            <form id="create-coupon-form" onsubmit="createAdminCoupon(event)" class="admin-coupon-form" style="display: grid; grid-template-columns: repeat(5, minmax(110px, 1fr)) auto; gap: 0.75rem; margin-bottom: 1.25rem; padding: 1rem; border-radius: 12px; background: var(--bg-primary); border: 1px solid var(--border-color); align-items: end;">
+                <div class="form-group" style="margin:0;">
+                    <label for="coupon-code" style="font-size:0.78rem;">รหัสคูปอง (A-Z, 0-9)</label>
+                    <input type="text" id="coupon-code" required placeholder="เช่น SUMMER15" style="text-transform:uppercase;">
+                </div>
+                <div class="form-group" style="margin:0;">
+                    <label for="coupon-type" style="font-size:0.78rem;">ประเภทส่วนลด</label>
+                    <select id="coupon-type">
+                        <option value="percent">ลดเป็นเปอร์เซ็นต์ (%)</option>
+                        <option value="fixed">ลดเป็นบาท (฿)</option>
+                    </select>
+                </div>
+                <div class="form-group" style="margin:0;">
+                    <label for="coupon-value" style="font-size:0.78rem;">มูลค่าส่วนลด</label>
+                    <input type="number" id="coupon-value" required min="1" placeholder="10 หรือ 200">
+                </div>
+                <div class="form-group" style="margin:0;">
+                    <label for="coupon-min" style="font-size:0.78rem;">ยอดขั้นต่ำ (บาท)</label>
+                    <input type="number" id="coupon-min" value="0" min="0">
+                </div>
+                <div class="form-group" style="margin:0;">
+                    <label for="coupon-max-uses" style="font-size:0.78rem;">จำกัดจำนวนใช้ (ว่าง=ไม่จำกัด)</label>
+                    <input type="number" id="coupon-max-uses" min="1" placeholder="100">
+                </div>
+                <button type="submit" class="btn btn-primary" style="height:42px; justify-content:center; white-space:nowrap; padding:0 1.25rem; border-radius:999px;">
+                    <ion-icon name="add-outline"></ion-icon> สร้างโค้ดส่วนลด
+                </button>
+            </form>
+            <div class="admin-table-wrapper">
+                <table class="admin-table">
+                    <thead>
+                        <tr>
+                            <th>โค้ดส่วนลด</th>
+                            <th>ส่วนลด</th>
+                            <th>ยอดขั้นต่ำ</th>
+                            <th>ใช้ไปแล้ว</th>
+                            <th>สถานะ</th>
+                            <th style="text-align:center;">จัดการ</th>
+                        </tr>
+                    </thead>
+                    <tbody id="coupons-list-table">
+                        <tr><td colspan="6" style="text-align:center; padding:1.5rem; color:var(--text-secondary);">กำลังโหลดโค้ดส่วนลด...</td></tr>
                     </tbody>
                 </table>
             </div>
@@ -332,16 +468,16 @@
                 <span style="font-size: 0.85rem; color: var(--text-secondary);">ดูแลความเรียบร้อยและรีวิวจากลูกค้า</span>
             </div>
             <div class="admin-table-wrapper">
-                <table class="admin-table">
+                <table class="admin-table admin-reviews-table">
                     <thead>
                         <tr>
-                            <th style="width: 85px; text-align: center;">รหัส</th>
-                            <th style="min-width: 170px;">ผู้แสดงความเห็น</th>
-                            <th style="min-width: 190px;">สินค้าที่สั่งซื้อ</th>
-                            <th style="width: 140px; text-align: center;">คะแนนรีวิว</th>
-                            <th style="min-width: 320px;">ข้อความรีวิว</th>
-                            <th style="width: 140px; text-align: center;">วันที่โพสต์</th>
-                            <th style="width: 140px; text-align: center;">การดำเนินการ</th>
+                            <th style="width: 8%; text-align: center;">รหัส</th>
+                            <th style="width: 14%;">ผู้แสดงความเห็น</th>
+                            <th style="width: 16%;">สินค้าที่สั่งซื้อ</th>
+                            <th style="width: 13%; text-align: center;">คะแนน</th>
+                            <th style="width: 27%;">ข้อความรีวิว</th>
+                            <th style="width: 10%; text-align: center;">วันที่โพสต์</th>
+                            <th style="width: 12%; text-align: center;">จัดการ</th>
                         </tr>
                     </thead>
                     <tbody id="reviews-list-table">
@@ -361,6 +497,118 @@
             <p>&copy; 2026 บ้านแว่นตา Store. All rights reserved. จัดทำโดย นายซาฮีรัม เจ๊ะหะ (6003)</p>
         </div>
     </footer>
+
+    <!-- Edit Product Modal (Full Fields — Replaces Browser prompt()) -->
+    <div class="modal" id="edit-product-modal" style="display: none; z-index: 10000;">
+        <div class="modal-content" style="max-width: 680px; width: 95%; max-height: 90vh; overflow-y: auto;">
+            <span class="modal-close" onclick="closeModal('edit-product-modal')">&times;</span>
+            <h3 style="margin-bottom: 1.1rem; display:flex; align-items:center; gap:0.5rem;">
+                <ion-icon name="create-outline" style="color:var(--accent);"></ion-icon> แก้ไขข้อมูลแว่นตา <span id="edit-prod-id-badge" style="font-size:0.85rem; color:var(--text-secondary);"></span>
+            </h3>
+            <form id="edit-product-form" onsubmit="submitEditProductModal(event)">
+                <input type="hidden" id="edit-prod-id">
+                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:0.85rem;">
+                    <div class="form-group">
+                        <label for="edit-prod-name">ชื่อรุ่นแว่นตา</label>
+                        <input type="text" id="edit-prod-name" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="edit-prod-brand">ยี่ห้อสินค้า</label>
+                        <input type="text" id="edit-prod-brand" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="edit-prod-category">หมวดหมู่</label>
+                        <select id="edit-prod-category">
+                            <option value="Optical">กรอบแว่นสายตา</option>
+                            <option value="Sunglasses">แว่นตากันแดด</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="edit-prod-shape">รูปทรงกรอบ</label>
+                        <select id="edit-prod-shape">
+                            <option value="Round">ทรงกลม (Round)</option>
+                            <option value="Square">ทรงเหลี่ยม (Square)</option>
+                            <option value="Oval">ทรงรี (Oval)</option>
+                            <option value="CatEye">ทรงแคทอาย (CatEye)</option>
+                            <option value="Aviator">ทรงนักบิน (Aviator)</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="edit-prod-price">ราคา (บาท)</label>
+                        <input type="number" id="edit-prod-price" step="0.01" min="0" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="edit-prod-stock">จำนวนสต็อก</label>
+                        <input type="number" id="edit-prod-stock" min="0" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="edit-prod-lens-width">ความกว้างเลนส์ (mm)</label>
+                        <input type="number" id="edit-prod-lens-width" min="35" max="75">
+                    </div>
+                    <div class="form-group">
+                        <label for="edit-prod-bridge">สะพานจมูก (mm)</label>
+                        <input type="number" id="edit-prod-bridge" min="12" max="30">
+                    </div>
+                    <div class="form-group">
+                        <label for="edit-prod-temple">ความยาวขาแว่น (mm)</label>
+                        <input type="number" id="edit-prod-temple" min="120" max="165">
+                    </div>
+                    <div class="form-group">
+                        <label for="edit-prod-weight">น้ำหนัก (กรัม)</label>
+                        <input type="number" id="edit-prod-weight" step="0.5" min="5" max="100">
+                    </div>
+                    <div class="form-group">
+                        <label for="edit-prod-material">วัสดุกรอบ</label>
+                        <input type="text" id="edit-prod-material">
+                    </div>
+                    <div class="form-group">
+                        <label for="edit-prod-fit">ความพอดี (Fit)</label>
+                        <select id="edit-prod-fit">
+                            <option value="Narrow">Narrow</option>
+                            <option value="Medium">Medium</option>
+                            <option value="Wide">Wide</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="edit-prod-scale">สเกล 3D (Scale)</label>
+                        <input type="number" id="edit-prod-scale" step="0.01" min="0.1" max="5">
+                    </div>
+                    <div class="form-group">
+                        <label for="edit-prod-offset-y">ระดับดั้งจมูก 3D (Offset Y)</label>
+                        <input type="number" id="edit-prod-offset-y" step="0.01" min="-2" max="2">
+                    </div>
+                </div>
+                <div style="display:flex; gap:0.75rem; margin-top:1.2rem;">
+                    <button type="button" class="btn btn-secondary" style="flex:1;" onclick="closeModal('edit-product-modal')">ยกเลิก</button>
+                    <button type="submit" class="btn btn-primary" style="flex:2; justify-content:center;">
+                        <ion-icon name="save-outline"></ion-icon> บันทึกการแก้ไขสินค้า
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Tracking Number Modal (Replaces Browser prompt()) -->
+    <div class="modal" id="tracking-input-modal" style="display: none; z-index: 10000;">
+        <div class="modal-content" style="max-width: 440px;">
+            <span class="modal-close" onclick="closeModal('tracking-input-modal')">&times;</span>
+            <h3 style="margin-bottom: 0.8rem; display:flex; align-items:center; gap:0.45rem;">
+                <ion-icon name="paper-plane-outline" style="color:var(--accent);"></ion-icon> ระบุเลขพัสดุจัดส่ง
+            </h3>
+            <p style="font-size:0.84rem; color:var(--text-secondary); margin-bottom:1rem;">กรอกหมายเลขพัสดุสำหรับออเดอร์ <strong id="tracking-modal-order-label">#</strong></p>
+            <form onsubmit="submitTrackingModal(event)">
+                <input type="hidden" id="tracking-modal-order-id">
+                <div class="form-group">
+                    <label for="tracking-modal-input">เลขพัสดุ (Tracking Number)</label>
+                    <input type="text" id="tracking-modal-input" required placeholder="เช่น TH0123456789 หรือ EF123456789TH">
+                </div>
+                <div style="display:flex; gap:0.7rem; margin-top:1rem;">
+                    <button type="button" class="btn btn-secondary" style="flex:1;" onclick="closeModal('tracking-input-modal')">ยกเลิก</button>
+                    <button type="submit" class="btn btn-primary" style="flex:1.5; justify-content:center;">ยืนยันจัดส่งสินค้า</button>
+                </div>
+            </form>
+        </div>
+    </div>
 
     <!-- Slip Viewer Modal with Close Button -->
     <div class="modal" id="view-slip-modal" style="display: none; z-index: 10000;">

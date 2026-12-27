@@ -14,25 +14,26 @@ document.addEventListener('DOMContentLoaded', async () => {
     initGoogleAuth();
 });
 
-// Load Remembered Credentials
+// Load Remembered Username (Security: never persist passwords in localStorage)
 function loadRememberedCredentials() {
+    localStorage.removeItem('baan_waenta_remember_pass');
     const rememberedUser = localStorage.getItem('baan_waenta_remember_user');
-    const rememberedPass = localStorage.getItem('baan_waenta_remember_pass');
     const rememberCheckbox = document.getElementById('remember-me-checkbox');
     const usernameInput = document.getElementById('auth-username');
-    const passwordInput = document.getElementById('auth-password');
 
     if (rememberedUser && rememberCheckbox && usernameInput) {
         usernameInput.value = rememberedUser;
         rememberCheckbox.checked = true;
-        if (rememberedPass && passwordInput) {
-            try {
-                passwordInput.value = atob(rememberedPass);
-            } catch (_) {
-                passwordInput.value = rememberedPass;
-            }
-        }
     }
+}
+
+function getSafeRedirectUrl(user) {
+    if (user && user.role === 'admin') return '/admin.html';
+    const raw = new URLSearchParams(window.location.search).get('redirect') || '';
+    if (raw.startsWith('/') && !raw.startsWith('//') && !raw.startsWith('/login')) {
+        return raw;
+    }
+    return '/';
 }
 
 // 2. Theme Handling
@@ -182,19 +183,14 @@ async function handleAuthSubmit(e) {
                 const rememberCheckbox = document.getElementById('remember-me-checkbox');
                 if (rememberCheckbox && rememberCheckbox.checked) {
                     localStorage.setItem('baan_waenta_remember_user', username);
-                    localStorage.setItem('baan_waenta_remember_pass', btoa(password));
                 } else {
                     localStorage.removeItem('baan_waenta_remember_user');
-                    localStorage.removeItem('baan_waenta_remember_pass');
                 }
+                localStorage.removeItem('baan_waenta_remember_pass');
 
                 showAlert('success', 'เข้าสู่ระบบสำเร็จ! กำลังพาท่านไปหน้าหลัก...');
                 setTimeout(() => {
-                    if (data.user && data.user.role === 'admin') {
-                        window.location.href = '/admin.html';
-                    } else {
-                        window.location.href = '/';
-                    }
+                    window.location.href = getSafeRedirectUrl(data.user);
                 }, 700);
             } else {
                 showAlert('success', 'สมัครสมาชิกสำเร็จเรียบร้อย! กำลังสลับไปหน้าเข้าสู่ระบบ...');
@@ -406,8 +402,7 @@ async function handleGoogleTokenResponse(tokenResponse) {
                 localStorage.setItem('baan_waenta_user', JSON.stringify(data.user));
             }
             setTimeout(() => {
-                const targetUrl = (data.user && data.user.role === 'admin') ? '/admin.html' : '/';
-                window.location.replace(targetUrl);
+                window.location.replace(getSafeRedirectUrl(data.user));
             }, 500);
         } else {
             console.error('Server /api/auth/google rejected:', data);
@@ -426,75 +421,128 @@ function allowGuestMode(event) {
 }
 
 // ==========================================
-// 12. Forgot Password (Name Verification) Flow
+// 12. Forgot Password (Real 6-Digit Email OTP Flow)
 // ==========================================
 let forgotPasswordEmail = '';
-let forgotResetToken = '';
+let forgotVerifiedOtp = '';
+let forgotOtpExpiryTimer = null;
+let forgotResendCooldownTimer = null;
 
 function initForgotPasswordListeners() {
     const newPassInput = document.getElementById('forgot-new-password');
     const confirmPassInput = document.getElementById('forgot-confirm-password');
+    const otpInput = document.getElementById('forgot-otp-input');
 
-    if (newPassInput) {
-        newPassInput.addEventListener('input', updateForgotStrengthUI);
+    if (newPassInput) newPassInput.addEventListener('input', updateForgotStrengthUI);
+    if (confirmPassInput) confirmPassInput.addEventListener('input', updateForgotStrengthUI);
+    if (otpInput) {
+        otpInput.addEventListener('input', (e) => {
+            e.target.value = e.target.value.replace(/\D/g, '').slice(0, 6);
+        });
     }
-    if (confirmPassInput) {
-        confirmPassInput.addEventListener('input', updateForgotStrengthUI);
+}
+
+function clearForgotTimers() {
+    if (forgotOtpExpiryTimer) {
+        clearInterval(forgotOtpExpiryTimer);
+        forgotOtpExpiryTimer = null;
     }
+    if (forgotResendCooldownTimer) {
+        clearInterval(forgotResendCooldownTimer);
+        forgotResendCooldownTimer = null;
+    }
+}
+
+function startOtpTimers() {
+    clearForgotTimers();
+    let expiryLeft = 15 * 60;
+    const countdownEl = document.getElementById('forgot-otp-countdown');
+    const updateExpiry = () => {
+        const m = String(Math.floor(expiryLeft / 60)).padStart(2, '0');
+        const s = String(expiryLeft % 60).padStart(2, '0');
+        if (countdownEl) countdownEl.innerText = `${m}:${s}`;
+        if (expiryLeft <= 0) {
+            clearInterval(forgotOtpExpiryTimer);
+            forgotOtpExpiryTimer = null;
+            if (countdownEl) countdownEl.innerText = 'หมดอายุแล้ว';
+        }
+        expiryLeft--;
+    };
+    updateExpiry();
+    forgotOtpExpiryTimer = setInterval(updateExpiry, 1000);
+
+    let resendLeft = 60;
+    const resendBtn = document.getElementById('forgot-resend-otp-btn');
+    const updateResend = () => {
+        if (!resendBtn) return;
+        if (resendLeft <= 0) {
+            clearInterval(forgotResendCooldownTimer);
+            forgotResendCooldownTimer = null;
+            resendBtn.disabled = false;
+            resendBtn.style.opacity = '1';
+            resendBtn.innerText = 'ส่งรหัส OTP อีกครั้ง';
+        } else {
+            resendBtn.disabled = true;
+            resendBtn.style.opacity = '0.55';
+            resendBtn.innerText = `ส่งรหัสอีกครั้ง (${resendLeft}s)`;
+            resendLeft--;
+        }
+    };
+    updateResend();
+    forgotResendCooldownTimer = setInterval(updateResend, 1000);
 }
 
 function openForgotPasswordModal() {
     const backdrop = document.getElementById('forgot-modal-backdrop');
     if (!backdrop) return;
 
-    // Reset steps
+    clearForgotTimers();
+    forgotVerifiedOtp = '';
+
     document.getElementById('forgot-step-1').style.display = 'block';
+    const otpStep = document.getElementById('forgot-step-otp');
+    if (otpStep) otpStep.style.display = 'none';
     document.getElementById('forgot-step-2').style.display = 'none';
     document.getElementById('forgot-step-3').style.display = 'none';
+    const devBox = document.getElementById('forgot-dev-otp-box');
+    if (devBox) devBox.style.display = 'none';
     hideForgotModalAlert();
 
-    // Reset inputs
     const emailInput = document.getElementById('forgot-email-input');
-    const nameInput = document.getElementById('forgot-name-input');
-    const tokenInput = document.getElementById('forgot-token-input');
+    const otpInput = document.getElementById('forgot-otp-input');
     const newPass = document.getElementById('forgot-new-password');
     const confirmPass = document.getElementById('forgot-confirm-password');
-    if (nameInput) nameInput.value = '';
-    if (tokenInput) tokenInput.value = '';
+    if (otpInput) otpInput.value = '';
     if (newPass) newPass.value = '';
     if (confirmPass) confirmPass.value = '';
 
-    // If login input has an email, pre-fill it
     const loginUserVal = document.getElementById('auth-username')?.value.trim() || '';
     if (emailInput) {
-        if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(loginUserVal)) {
-            emailInput.value = loginUserVal;
-        } else {
-            emailInput.value = '';
-        }
+        emailInput.value = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(loginUserVal) ? loginUserVal : '';
     }
 
-    // Reset strength UI
     resetForgotStrengthUI();
 
     backdrop.style.display = 'flex';
-    requestAnimationFrame(() => {
-        backdrop.classList.add('show');
-    });
+    requestAnimationFrame(() => backdrop.classList.add('show'));
 
     setTimeout(() => {
-        if (emailInput && !emailInput.value) {
-            emailInput.focus();
-        } else if (nameInput) {
-            nameInput.focus();
-        }
+        if (emailInput) emailInput.focus();
     }, 100);
+}
+
+function backToForgotStep1() {
+    clearForgotTimers();
+    hideForgotModalAlert();
+    document.getElementById('forgot-step-otp').style.display = 'none';
+    document.getElementById('forgot-step-2').style.display = 'none';
+    document.getElementById('forgot-step-1').style.display = 'block';
 }
 
 function closeForgotPasswordModal() {
     const backdrop = document.getElementById('forgot-modal-backdrop');
     if (!backdrop) return;
-
+    clearForgotTimers();
     backdrop.classList.remove('show');
     setTimeout(() => {
         backdrop.style.display = 'none';
@@ -526,27 +574,12 @@ function hideForgotModalAlert() {
     if (box) box.style.display = 'none';
 }
 
-async function handleVerifyIdentity(e) {
-    if (e) e.preventDefault();
-    const emailInput = document.getElementById('forgot-email-input');
-    const nameInput = document.getElementById('forgot-name-input');
-    const email = emailInput?.value.trim().toLowerCase();
-    const name = nameInput?.value.trim();
-
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        showForgotModalAlert('error', 'กรุณากรอกรูปแบบอีเมลให้ถูกต้อง');
-        return;
+async function requestResetOtp(email, buttonEl) {
+    const originalText = buttonEl ? buttonEl.innerHTML : '';
+    if (buttonEl) {
+        buttonEl.disabled = true;
+        buttonEl.innerHTML = '<ion-icon name="sync-outline" class="spin"></ion-icon> กำลังส่งรหัส OTP...';
     }
-    
-    if (!name) {
-        showForgotModalAlert('error', 'กรุณากรอกชื่อ-นามสกุลของคุณ');
-        return;
-    }
-
-    const btn = document.getElementById('forgot-verify-btn');
-    const originalText = btn.innerHTML;
-    btn.disabled = true;
-    btn.innerHTML = '<ion-icon name="sync-outline" class="spin"></ion-icon> กำลังตรวจสอบ...';
     hideForgotModalAlert();
 
     const controller = new AbortController();
@@ -558,38 +591,97 @@ async function handleVerifyIdentity(e) {
             headers: { 'Content-Type': 'application/json' },
             credentials: 'same-origin',
             signal: controller.signal,
-            body: JSON.stringify({ email, name })
+            body: JSON.stringify({ email })
         });
         clearTimeout(timeoutTimer);
         const data = await response.json();
 
         if (data.success) {
             forgotPasswordEmail = email;
-            forgotResetToken = data.resetToken;
-            
-            const tokenInput = document.getElementById('forgot-token-input');
-            if (tokenInput) tokenInput.value = data.resetToken;
-
+            forgotVerifiedOtp = '';
             document.getElementById('forgot-step-1').style.display = 'none';
-            document.getElementById('forgot-step-2').style.display = 'block';
-            document.getElementById('forgot-target-email-display').innerText = email;
+            document.getElementById('forgot-step-otp').style.display = 'block';
+            document.getElementById('forgot-otp-email-display').innerText = email;
 
-            showForgotModalAlert('success', 'ยืนยันตัวตนสำเร็จ กรุณาตั้งรหัสผ่านใหม่');
+            const devBox = document.getElementById('forgot-dev-otp-box');
+            const devCode = document.getElementById('forgot-dev-otp-code');
+            if (data.devOtp && devBox && devCode) {
+                devCode.innerText = data.devOtp;
+                devBox.style.display = 'block';
+            } else if (devBox) {
+                devBox.style.display = 'none';
+            }
 
-            setTimeout(() => {
-                document.getElementById('forgot-new-password')?.focus();
-            }, 100);
+            startOtpTimers();
+            showForgotModalAlert('success', data.message || 'ส่งรหัส OTP 6 หลักไปยังอีเมลของคุณแล้ว');
+            setTimeout(() => document.getElementById('forgot-otp-input')?.focus(), 100);
         } else {
-            showForgotModalAlert('error', data.message || 'ข้อมูลไม่ถูกต้อง');
+            showForgotModalAlert('error', data.message || 'ไม่สามารถส่งรหัส OTP ได้');
         }
     } catch (err) {
         clearTimeout(timeoutTimer);
-        console.error('Verify identity error:', err);
-        if (err.name === 'AbortError') {
-            showForgotModalAlert('error', 'การตรวจสอบใช้เวลานานเกินไป กรุณากดลองใหม่อีกครั้ง');
-        } else {
-            showForgotModalAlert('error', 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ กรุณาลองใหม่อีกครั้ง');
+        console.error('Request OTP error:', err);
+        showForgotModalAlert('error', err.name === 'AbortError'
+            ? 'การส่งอีเมลใช้เวลานานเกินไป กรุณาลองใหม่อีกครั้ง'
+            : 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ กรุณาลองใหม่อีกครั้ง');
+    } finally {
+        if (buttonEl) {
+            buttonEl.disabled = false;
+            buttonEl.innerHTML = originalText;
         }
+    }
+}
+
+async function handleRequestOtp(e) {
+    if (e) e.preventDefault();
+    const email = document.getElementById('forgot-email-input')?.value.trim().toLowerCase();
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        showForgotModalAlert('error', 'กรุณากรอกรูปแบบอีเมลให้ถูกต้อง');
+        return;
+    }
+    await requestResetOtp(email, document.getElementById('forgot-send-otp-btn'));
+}
+
+async function handleResendOtp() {
+    if (!forgotPasswordEmail) return;
+    await requestResetOtp(forgotPasswordEmail, document.getElementById('forgot-resend-otp-btn'));
+}
+
+async function handleVerifyOtpSubmit(e) {
+    if (e) e.preventDefault();
+    const otp = document.getElementById('forgot-otp-input')?.value.trim() || '';
+    if (!/^\d{6}$/.test(otp)) {
+        showForgotModalAlert('error', 'กรุณากรอกรหัส OTP ตัวเลข 6 หลักให้ครบถ้วน');
+        return;
+    }
+
+    const btn = document.getElementById('forgot-verify-otp-btn');
+    const originalText = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = '<ion-icon name="sync-outline" class="spin"></ion-icon> กำลังตรวจสอบรหัส...';
+    hideForgotModalAlert();
+
+    try {
+        const response = await fetch('/api/auth/verify-reset-otp', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify({ email: forgotPasswordEmail, otp })
+        });
+        const data = await response.json();
+        if (data.success) {
+            forgotVerifiedOtp = otp;
+            document.getElementById('forgot-step-otp').style.display = 'none';
+            document.getElementById('forgot-step-2').style.display = 'block';
+            document.getElementById('forgot-target-email-display').innerText = forgotPasswordEmail;
+            showForgotModalAlert('success', 'ยืนยันรหัส OTP สำเร็จ กรุณาตั้งรหัสผ่านใหม่');
+            setTimeout(() => document.getElementById('forgot-new-password')?.focus(), 100);
+        } else {
+            showForgotModalAlert('error', data.message || 'รหัส OTP ไม่ถูกต้อง');
+        }
+    } catch (err) {
+        console.error('Verify OTP error:', err);
+        showForgotModalAlert('error', 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์เพื่อตรวจสอบรหัส OTP ได้');
     } finally {
         btn.disabled = false;
         btn.innerHTML = originalText;
@@ -656,12 +748,12 @@ function resetForgotStrengthUI() {
 
 async function handleResetPasswordSubmit(e) {
     if (e) e.preventDefault();
-    const resetToken = document.getElementById('forgot-token-input')?.value.trim() || forgotResetToken;
+    const otp = forgotVerifiedOtp || document.getElementById('forgot-otp-input')?.value.trim() || '';
     const newPassword = document.getElementById('forgot-new-password')?.value || '';
     const confirmPassword = document.getElementById('forgot-confirm-password')?.value || '';
 
-    if (!resetToken) {
-        showForgotModalAlert('error', 'ข้อมูลยืนยันตัวตนไม่ถูกต้อง กรุณาเริ่มใหม่');
+    if (!/^\d{6}$/.test(otp)) {
+        showForgotModalAlert('error', 'รหัส OTP ไม่ถูกต้อง กรุณาเริ่มใหม่');
         return;
     }
 
@@ -702,7 +794,7 @@ async function handleResetPasswordSubmit(e) {
             signal: controller.signal,
             body: JSON.stringify({
                 email: forgotPasswordEmail,
-                resetToken,
+                otp,
                 newPassword
             })
         });
@@ -710,10 +802,7 @@ async function handleResetPasswordSubmit(e) {
         const data = await response.json();
 
         if (data.success) {
-            if (forgotOtpExpiryTimer) clearInterval(forgotOtpExpiryTimer);
-            if (forgotResendCooldownTimer) clearInterval(forgotResendCooldownTimer);
-
-            // Switch to Step 3: Success
+            clearForgotTimers();
             document.getElementById('forgot-step-2').style.display = 'none';
             document.getElementById('forgot-step-3').style.display = 'block';
             hideForgotModalAlert();
