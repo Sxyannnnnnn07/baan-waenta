@@ -76,16 +76,37 @@ document.addEventListener('DOMContentLoaded', async () => {
 
 async function loadProductPageData(productId) {
     try {
-        const res = await apiFetch('/api/products');
-        const data = await res.json();
-        
-        if (data.success && data.products) {
-            allProducts = data.products;
-            currentProduct = allProducts.find(p => p.id === productId);
-            if (currentProduct && (currentProduct.name.includes('Prada') || currentProduct.brand === 'Prada' || currentProduct.id === 23)) {
-                currentProduct.image_url = '/assets/prada_front.jpg';
-                currentProduct.tryon_image_url = '/assets/prada_front.jpg';
+        // Instant paint from sessionStorage if already loaded on storefront, while refreshing in background
+        const cached = typeof window.readCachedCatalog === 'function' ? window.readCachedCatalog() : null;
+        if (cached && cached.length) {
+            allProducts = cached;
+            currentProduct = allProducts.find(p => p.id === productId) || null;
+        }
+
+        if (!currentProduct) {
+            const data = typeof window.getSharedProductsCatalog === 'function'
+                ? await window.getSharedProductsCatalog()
+                : await (await apiFetch('/api/products')).json();
+
+            if (data.success && data.products) {
+                allProducts = data.products;
+                currentProduct = allProducts.find(p => p.id === productId);
+                if (currentProduct && (currentProduct.name.includes('Prada') || currentProduct.brand === 'Prada' || currentProduct.id === 23)) {
+                    currentProduct.image_url = '/assets/prada_front.jpg';
+                    currentProduct.tryon_image_url = '/assets/prada_front.jpg';
+                }
             }
+        } else if (typeof window.getSharedProductsCatalog === 'function') {
+            // Quietly refresh stock in background without blocking initial product page render
+            window.getSharedProductsCatalog().then(fresh => {
+                if (fresh && fresh.success && Array.isArray(fresh.products)) {
+                    allProducts = fresh.products;
+                    const updated = fresh.products.find(p => p.id === productId);
+                    if (updated) {
+                        currentProduct.stock = updated.stock;
+                    }
+                }
+            }).catch(() => {});
         }
 
         if (!currentProduct) {

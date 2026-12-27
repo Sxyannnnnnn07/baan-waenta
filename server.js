@@ -99,10 +99,20 @@ app.get('/healthz', (_req, res) => {
     res.json({ ok: true, uptime: Math.round(process.uptime()), dbInitialized: isDbInitialized });
 });
 
-// Serve static frontend files from 'public' folder
-app.use(express.static(path.join(__dirname, 'public')));
+// Serve static frontend files from 'public' folder with smart production caching
+app.use('/assets', express.static(path.join(__dirname, 'public', 'assets'), {
+    maxAge: IS_PRODUCTION ? '7d' : 0
+}));
+app.use(express.static(path.join(__dirname, 'public'), {
+    maxAge: IS_PRODUCTION ? '5m' : 0,
+    setHeaders: (res, filePath) => {
+        if (filePath.endsWith('.html')) {
+            res.setHeader('Cache-Control', 'no-cache');
+        }
+    }
+}));
 
-// Database connection configuration (Defaults to typical localhost settings)
+// Database connection configuration (Tuned for Clever Cloud MySQL max_user_connections=5 during zero-downtime Render deploys)
 const DB_CONFIG = {
     host: process.env.DB_HOST || 'localhost',
     user: process.env.DB_USER || 'root',
@@ -110,14 +120,63 @@ const DB_CONFIG = {
     database: process.env.DB_NAME || 'baan_waenta',
     port: Number(process.env.DB_PORT) || 3306,
     waitForConnections: true,
-    connectionLimit: 3,
-    maxIdle: 2,
-    idleTimeout: 15000,
+    connectionLimit: Number(process.env.DB_POOL_LIMIT) || 2,
+    maxIdle: 1,
+    idleTimeout: 10000,
     queueLimit: 0,
+    connectTimeout: 15000,
+    enableKeepAlive: true,
+    keepAliveInitialDelay: 10000,
     ssl: (process.env.DB_SSL === 'true' || process.env.DB_SSL === '1' || (process.env.DB_HOST && process.env.DB_HOST !== 'localhost' && process.env.DB_HOST !== '127.0.0.1')) ? { rejectUnauthorized: false } : undefined
 };
 
 const dbPool = mysql.createPool(DB_CONFIG);
+
+// In-memory TTL cache for high-traffic public catalog endpoints & active sessions (disabled inside node --test runner)
+const IS_TEST_RUNNER = Boolean(process.env.NODE_TEST_CONTEXT);
+const storeCache = new Map();
+const sessionCache = new Map();
+
+function getCachedValue(key) {
+    if (IS_TEST_RUNNER) return undefined;
+    const entry = storeCache.get(key);
+    if (!entry) return undefined;
+    if (Date.now() > entry.expiresAt) {
+        storeCache.delete(key);
+        return undefined;
+    }
+    return entry.value;
+}
+
+function setCachedValue(key, value, ttlMs = 60000) {
+    if (IS_TEST_RUNNER) return value;
+    storeCache.set(key, { value, expiresAt: Date.now() + ttlMs });
+    return value;
+}
+
+function invalidateStoreCache(...domains) {
+    if (!domains.length || domains.includes('all')) {
+        storeCache.clear();
+        return;
+    }
+    for (const key of [...storeCache.keys()]) {
+        if (domains.some(domain => key === domain || key.startsWith(`${domain}:`))) {
+            storeCache.delete(key);
+        }
+    }
+}
+
+function invalidateSessionCache(userId = null) {
+    if (userId === null) {
+        sessionCache.clear();
+        return;
+    }
+    for (const [tokenHash, entry] of sessionCache.entries()) {
+        if (entry.data?.id === userId) {
+            sessionCache.delete(tokenHash);
+        }
+    }
+}
 
 const DB_CHUNK_SIZE = 4 * 1024 * 1024; // 4 MB per chunk to ensure queries never exceed MySQL max_allowed_packet
 
@@ -195,13 +254,15 @@ app.get(['/uploads/*', '/assets/products/*'], async (req, res, next) => {
 });
 
 let isDbInitialized = false;
+const CURRENT_SCHEMA_VERSION = 3;
 
-// Connect to MySQL and initialize tables/data with auto-retry
+// Connect to MySQL and initialize tables/data with auto-retry & 1-query fast-boot schema verification
 async function initDB(retries = 5) {
     if (isDbInitialized) return;
 
     for (let attempt = 1; attempt <= retries; attempt++) {
         try {
+            const t0 = Date.now();
             const isLocal = DB_CONFIG.host === 'localhost' || DB_CONFIG.host === '127.0.0.1';
             
             if (isLocal) {
@@ -217,12 +278,39 @@ async function initDB(retries = 5) {
                 await initConnection.end();
             }
 
-            // Idempotent schema migrations must also run against hosted databases.
-            await setupTables();
-            await seedData();
+            // Fast-boot check: skip ~55 sequential DDL/seed round-trips when schema version already matches
+            let schemaUpToDate = false;
+            if (process.env.FORCE_DB_MIGRATE !== '1') {
+                try {
+                    const [metaRows] = await dbPool.query('SELECT version FROM schema_meta WHERE id = 1 LIMIT 1');
+                    if (metaRows && metaRows.length > 0 && Number(metaRows[0].version) === CURRENT_SCHEMA_VERSION) {
+                        schemaUpToDate = true;
+                    }
+                } catch (_) {
+                    // schema_meta table does not exist yet on first run
+                }
+            }
+
+            if (!schemaUpToDate) {
+                await setupTables();
+                await seedData();
+                await dbPool.query(`
+                    CREATE TABLE IF NOT EXISTS schema_meta (
+                        id INT PRIMARY KEY,
+                        version INT NOT NULL,
+                        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+                    ) ENGINE=InnoDB
+                `);
+                await dbPool.query(
+                    'INSERT INTO schema_meta (id, version) VALUES (1, ?) ON DUPLICATE KEY UPDATE version = VALUES(version)',
+                    [CURRENT_SCHEMA_VERSION]
+                );
+                console.log(`Connected & migrated MySQL schema v${CURRENT_SCHEMA_VERSION} (${DB_CONFIG.database}) in ${Date.now() - t0}ms`);
+            } else {
+                console.log(`Connected to MySQL (${DB_CONFIG.database}) via fast-boot v${CURRENT_SCHEMA_VERSION} in ${Date.now() - t0}ms`);
+            }
 
             isDbInitialized = true;
-            console.log(`Connected to MySQL database: ${DB_CONFIG.database}`);
             return;
 
         } catch (error) {
@@ -505,10 +593,9 @@ async function setupTables() {
         "CREATE INDEX idx_prescriptions_user_recorded ON prescriptions (user_id, recorded_at)",
         "CREATE INDEX idx_reviews_product_created ON reviews (product_id, created_at)"
     ];
-    for (const sql of safeMigrations) {
-        try {
-            await dbPool.query(sql);
-        } catch (_) {}
+    for (let i = 0; i < safeMigrations.length; i += 2) {
+        const batch = safeMigrations.slice(i, i + 2);
+        await Promise.all(batch.map(sql => dbPool.query(sql).catch(() => {})));
     }
 }
 
@@ -715,13 +802,21 @@ async function seedData() {
     } catch (_) {}
 }
 
+function formatAvatarUrl(avatarUrl, userId) {
+    if (!avatarUrl) return null;
+    if (typeof avatarUrl === 'string' && avatarUrl.startsWith('data:') && userId) {
+        return `/api/users/${userId}/avatar?v=${avatarUrl.length}`;
+    }
+    return avatarUrl;
+}
+
 function publicUser(user) {
     return {
         id: user.id,
         name: user.name,
         username: user.username || user.name,
         email: user.email,
-        avatar_url: user.avatar_url,
+        avatar_url: formatAvatarUrl(user.avatar_url, user.id),
         role: user.role
     };
 }
@@ -730,7 +825,11 @@ async function startSession(userId, req, res) {
     const token = randomToken();
     const csrfToken = randomToken(24);
     const expiresAt = new Date(Date.now() + SESSION_MAX_AGE_MS);
-    await dbPool.query('DELETE FROM sessions WHERE expires_at <= NOW()');
+    if (IS_TEST_RUNNER) {
+        await dbPool.query('DELETE FROM sessions WHERE expires_at <= NOW()');
+    } else {
+        dbPool.query('DELETE FROM sessions WHERE expires_at <= NOW()').catch(() => {});
+    }
     await dbPool.query(
         'INSERT INTO sessions (user_id, token_hash, csrf_token, expires_at) VALUES (?, ?, ?, ?)',
         [userId, hashToken(token), csrfToken, expiresAt]
@@ -740,22 +839,50 @@ async function startSession(userId, req, res) {
     return csrfToken;
 }
 
+function isPublicStatelessRead(req) {
+    if (req.method !== 'GET') return false;
+    const p = req.path;
+    if (p === '/config' || p === '/lenses' || p === '/coupons' || p === '/reviews') return true;
+    if (p === '/products' && req.query.include_inactive !== '1') return true;
+    if (/^\/products\/\d+$/.test(p)) return true;
+    if (/^\/users\/\d+\/avatar$/.test(p) || /^\/reviews\/\d+\/avatar$/.test(p)) return true;
+    return false;
+}
+
 async function loadSession(req, _res, next) {
+    if (isPublicStatelessRead(req)) return next();
     const token = parseCookies(req.headers.cookie || '')[SESSION_COOKIE];
     if (!token) return next();
+    const tokenHash = hashToken(token);
+    if (!IS_TEST_RUNNER) {
+        const cached = sessionCache.get(tokenHash);
+        if (cached && Date.now() <= cached.expiresAt) {
+            req.session = cached.data;
+            req.user = cached.data;
+            return next();
+        }
+    }
     try {
         const [rows] = await dbPool.query(
             `SELECT s.id AS session_id, s.csrf_token, s.expires_at,
-                    u.id, u.name, u.username, u.email, u.avatar_url, u.role
+                    u.id, u.name, u.username, u.email, u.role,
+                    CASE
+                        WHEN u.avatar_url IS NULL OR u.avatar_url = '' THEN NULL
+                        WHEN u.avatar_url LIKE 'data:%' THEN CONCAT('/api/users/', u.id, '/avatar?v=', LENGTH(u.avatar_url))
+                        ELSE u.avatar_url
+                    END AS avatar_url
              FROM sessions s
              JOIN users u ON u.id = s.user_id
              WHERE s.token_hash = ? AND s.expires_at > NOW()
              LIMIT 1`,
-            [hashToken(token)]
+            [tokenHash]
         );
         if (rows.length) {
             req.session = rows[0];
             req.user = rows[0];
+            if (!IS_TEST_RUNNER) {
+                sessionCache.set(tokenHash, { data: rows[0], expiresAt: Date.now() + 15000 });
+            }
         }
         next();
     } catch (error) {
@@ -1056,6 +1183,14 @@ async function sendResetOtpEmail(toEmail, otp) {
 const authRateLimit = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 20 });
 const forgotPasswordRateLimit = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 15 });
 const vtoRateLimit = createRateLimiter({ windowMs: 5 * 60 * 1000, max: 120 });
+app.use('/api', async (req, _res, next) => {
+    if (!isDbInitialized && process.env.SKIP_DB_INIT !== '1' && req.path !== '/config') {
+        try {
+            await initialization;
+        } catch (_) {}
+    }
+    next();
+});
 app.use('/api', loadSession);
 
 // ==========================================
@@ -1348,6 +1483,7 @@ app.post('/api/auth/reset-password', requireTrustedOrigin, forgotPasswordRateLim
         await dbPool.query('UPDATE users SET password_hash = ? WHERE id = ?', [passwordHash, record.user_id]);
         await dbPool.query('UPDATE password_resets SET used = 1 WHERE id = ?', [record.id]);
         await dbPool.query('DELETE FROM sessions WHERE user_id = ?', [record.user_id]);
+        invalidateSessionCache(record.user_id);
 
         res.json({
             success: true,
@@ -1365,6 +1501,7 @@ app.get('/api/auth/me', requireAuth, (req, res) => {
 app.post('/api/auth/logout', requireAuth, requireCsrf, async (req, res) => {
     try {
         await dbPool.query('DELETE FROM sessions WHERE id = ?', [req.session.session_id]);
+        invalidateSessionCache(req.user.id);
         const secure = IS_PRODUCTION || req.get('X-Forwarded-Proto') === 'https';
         res.setHeader('Set-Cookie', clearSessionCookie(secure));
         res.json({ success: true });
@@ -1387,6 +1524,8 @@ app.post('/api/auth/update-profile', requireAuth, requireCsrf, async (req, res) 
         }
         await dbPool.query('UPDATE users SET name = ?, username = ? WHERE id = ?', [name, username, req.user.id]);
         await dbPool.query('UPDATE reviews SET user_name = ? WHERE user_id = ?', [`คุณ ${name}`, req.user.id]);
+        invalidateSessionCache(req.user.id);
+        invalidateStoreCache('reviews');
         const [rows] = await dbPool.query('SELECT * FROM users WHERE id = ?', [req.user.id]);
         res.json({ success: true, user: publicUser(rows[0]), message: 'อัปเดตข้อมูลสำเร็จ' });
     } catch (error) {
@@ -1402,9 +1541,12 @@ app.post('/api/auth/update-avatar', requireAuth, requireCsrf, async (req, res) =
             return res.status(400).json({ success: false, message: 'ข้อมูลไม่ครบถ้วน' });
         }
         decodeImageDataUrl(avatar_data, 2 * 1024 * 1024);
+        const fastAvatarUrl = `/api/users/${req.user.id}/avatar?v=${avatar_data.length}&t=${Date.now()}`;
         await dbPool.query('UPDATE users SET avatar_url = ? WHERE id = ?', [avatar_data, req.user.id]);
-        await dbPool.query('UPDATE reviews SET avatar_url = ? WHERE user_id = ?', [avatar_data, req.user.id]);
-        res.json({ success: true, avatar_url: avatar_data, message: 'อัปเดตรูปโปรไฟล์สำเร็จ' });
+        await dbPool.query('UPDATE reviews SET avatar_url = ? WHERE user_id = ?', [fastAvatarUrl, req.user.id]);
+        invalidateSessionCache(req.user.id);
+        invalidateStoreCache('avatars', 'reviews');
+        res.json({ success: true, avatar_url: fastAvatarUrl, message: 'อัปเดตรูปโปรไฟล์สำเร็จ' });
     } catch (error) {
         if (/image|format|large|WebP/i.test(error.message)) {
             return res.status(400).json({ success: false, message: 'รูปภาพไม่ถูกต้องหรือมีขนาดเกิน 2 MB' });
@@ -1413,69 +1555,147 @@ app.post('/api/auth/update-avatar', requireAuth, requireCsrf, async (req, res) =
     }
 });
 
+function sendDecodedAvatarResponse(res, rawAvatar, cacheKey) {
+    if (!rawAvatar) return res.status(404).end();
+    if (!rawAvatar.startsWith('data:')) {
+        return res.redirect(302, rawAvatar);
+    }
+    const match = rawAvatar.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+    if (!match) return res.status(404).end();
+    const payload = { mimeType: match[1], buffer: Buffer.from(match[2], 'base64') };
+    setCachedValue(cacheKey, payload, 600000);
+    res.setHeader('Content-Type', payload.mimeType);
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    return res.send(payload.buffer);
+}
+
+app.get('/api/users/:id/avatar', async (req, res) => {
+    const userId = integerInRange(req.params.id, 1, Number.MAX_SAFE_INTEGER);
+    if (!userId) return res.status(400).end();
+    const cacheKey = `avatars:user:${userId}`;
+    const cached = getCachedValue(cacheKey);
+    if (cached) {
+        res.setHeader('Content-Type', cached.mimeType);
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+        return res.send(cached.buffer);
+    }
+    try {
+        const [rows] = await dbPool.query('SELECT avatar_url FROM users WHERE id = ? LIMIT 1', [userId]);
+        if (!rows.length || !rows[0].avatar_url) return res.status(404).end();
+        return sendDecodedAvatarResponse(res, rows[0].avatar_url, cacheKey);
+    } catch (error) {
+        sendServerError(res, error, 'Serve user avatar failed');
+    }
+});
+
+app.get('/api/reviews/:id/avatar', async (req, res) => {
+    const reviewId = integerInRange(req.params.id, 1, Number.MAX_SAFE_INTEGER);
+    if (!reviewId) return res.status(400).end();
+    const cacheKey = `avatars:review:${reviewId}`;
+    const cached = getCachedValue(cacheKey);
+    if (cached) {
+        res.setHeader('Content-Type', cached.mimeType);
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+        return res.send(cached.buffer);
+    }
+    try {
+        const [rows] = await dbPool.query('SELECT avatar_url FROM reviews WHERE id = ? LIMIT 1', [reviewId]);
+        if (!rows.length || !rows[0].avatar_url) return res.status(404).end();
+        return sendDecodedAvatarResponse(res, rows[0].avatar_url, cacheKey);
+    } catch (error) {
+        sendServerError(res, error, 'Serve review avatar failed');
+    }
+});
+
+async function queryProductsCatalog(includeInactive = false) {
+    const cacheKey = includeInactive ? 'products:admin' : 'products:public';
+    if (!includeInactive) {
+        const cached = getCachedValue(cacheKey);
+        if (cached) return cached;
+    }
+
+    const whereClause = includeInactive ? '' : 'WHERE p.is_active = 1';
+    const [rawProducts] = await dbPool.query(`
+        SELECT p.*,
+               CASE
+                   WHEN (COALESCE(rid.cnt, 0) + COALESCE(rname.cnt, 0)) > 0
+                   THEN ROUND((COALESCE(rid.rating_sum, 0) + COALESCE(rname.rating_sum, 0)) / (COALESCE(rid.cnt, 0) + COALESCE(rname.cnt, 0)), 1)
+                   ELSE 0
+               END AS avg_rating,
+               (COALESCE(rid.cnt, 0) + COALESCE(rname.cnt, 0)) AS review_count,
+               COALESCE(sales.total_sold, 0) AS total_sold
+        FROM products p
+        LEFT JOIN (
+            SELECT product_id, COUNT(*) AS cnt, SUM(rating) AS rating_sum
+            FROM reviews
+            WHERE product_id IS NOT NULL
+            GROUP BY product_id
+        ) rid ON rid.product_id = p.id
+        LEFT JOIN (
+            SELECT product_name, COUNT(*) AS cnt, SUM(rating) AS rating_sum
+            FROM reviews
+            WHERE product_id IS NULL
+            GROUP BY product_name
+        ) rname ON rname.product_name = p.name
+        LEFT JOIN (
+            SELECT oi.product_id, SUM(oi.quantity) AS total_sold
+            FROM order_items oi
+            JOIN orders o ON o.id = oi.order_id
+            WHERE o.status != 'cancelled'
+            GROUP BY oi.product_id
+        ) sales ON sales.product_id = p.id
+        ${whereClause}
+        ORDER BY p.id ASC
+    `);
+
+    const totalCount = rawProducts.length;
+    const hotQuota = totalCount >= 4 ? Math.min(2, Math.floor(totalCount * 0.3)) : (totalCount >= 2 ? 1 : 0);
+    const newQuota = totalCount >= 4 ? Math.min(2, Math.floor(totalCount * 0.3)) : (totalCount >= 3 ? 1 : 0);
+
+    const hotIds = new Set();
+    const newIds = new Set();
+
+    const soldSorted = [...rawProducts]
+        .filter(p => Number(p.total_sold) > 0)
+        .sort((a, b) => Number(b.total_sold) - Number(a.total_sold) || Number(b.avg_rating) - Number(a.avg_rating) || Number(a.id) - Number(b.id));
+    for (const p of soldSorted) {
+        if (hotIds.size >= hotQuota) break;
+        hotIds.add(p.id);
+    }
+
+    const newestSorted = [...rawProducts].sort((a, b) => Number(b.id) - Number(a.id));
+    for (const p of newestSorted) {
+        if (newIds.size >= newQuota) break;
+        if (!hotIds.has(p.id)) newIds.add(p.id);
+    }
+
+    if (hotIds.size < hotQuota) {
+        const fallbackHot = [...rawProducts]
+            .filter(p => !hotIds.has(p.id) && !newIds.has(p.id))
+            .sort((a, b) => Number(b.avg_rating) - Number(a.avg_rating) || Number(a.stock) - Number(b.stock) || Number(a.id) - Number(b.id));
+        for (const p of fallbackHot) {
+            if (hotIds.size >= hotQuota) break;
+            hotIds.add(p.id);
+        }
+    }
+
+    const products = rawProducts.map(p => ({
+        ...p,
+        total_sold: Number(p.total_sold || 0),
+        badge: hotIds.has(p.id) ? 'HOT' : (newIds.has(p.id) ? 'NEW' : null)
+    }));
+
+    if (!includeInactive) {
+        setCachedValue(cacheKey, products, 60000);
+    }
+    return products;
+}
+
 // 3. Products: List all active (with average rating, review count, real sales & auto HOT/NEW badges)
 app.get('/api/products', async (req, res) => {
     try {
         const includeInactive = req.user?.role === 'admin' && req.query.include_inactive === '1';
-        const whereClause = includeInactive ? '' : 'WHERE p.is_active = 1';
-        const [rawProducts] = await dbPool.query(`
-            SELECT p.*,
-                   COALESCE(ROUND(AVG(r.rating), 1), 0) AS avg_rating,
-                   COUNT(r.id) AS review_count,
-                   COALESCE((
-                       SELECT SUM(oi.quantity)
-                       FROM order_items oi
-                       JOIN orders o ON o.id = oi.order_id
-                       WHERE oi.product_id = p.id AND o.status != 'cancelled'
-                   ), 0) AS total_sold
-            FROM products p
-            LEFT JOIN reviews r ON r.product_id = p.id OR (r.product_id IS NULL AND r.product_name = p.name)
-            ${whereClause}
-            GROUP BY p.id
-            ORDER BY p.id ASC
-        `);
-
-        // Automatically compute HOT (bestsellers) and NEW (most recently added) for a subset of products
-        const totalCount = rawProducts.length;
-        const hotQuota = totalCount >= 4 ? Math.min(2, Math.floor(totalCount * 0.3)) : (totalCount >= 2 ? 1 : 0);
-        const newQuota = totalCount >= 4 ? Math.min(2, Math.floor(totalCount * 0.3)) : (totalCount >= 3 ? 1 : 0);
-
-        const hotIds = new Set();
-        const newIds = new Set();
-
-        // 1. Pick HOT from products with real sales first (highest total_sold)
-        const soldSorted = [...rawProducts]
-            .filter(p => Number(p.total_sold) > 0)
-            .sort((a, b) => Number(b.total_sold) - Number(a.total_sold) || Number(b.avg_rating) - Number(a.avg_rating) || Number(a.id) - Number(b.id));
-        for (const p of soldSorted) {
-            if (hotIds.size >= hotQuota) break;
-            hotIds.add(p.id);
-        }
-
-        // 2. Pick NEW from the most recently added products (highest id, excluding already-HOT)
-        const newestSorted = [...rawProducts].sort((a, b) => Number(b.id) - Number(a.id));
-        for (const p of newestSorted) {
-            if (newIds.size >= newQuota) break;
-            if (!hotIds.has(p.id)) newIds.add(p.id);
-        }
-
-        // 3. If real sales haven't filled HOT quota yet, pick featured candidates (non-NEW) deterministically
-        if (hotIds.size < hotQuota) {
-            const fallbackHot = [...rawProducts]
-                .filter(p => !hotIds.has(p.id) && !newIds.has(p.id))
-                .sort((a, b) => Number(b.avg_rating) - Number(a.avg_rating) || Number(a.stock) - Number(b.stock) || Number(a.id) - Number(b.id));
-            for (const p of fallbackHot) {
-                if (hotIds.size >= hotQuota) break;
-                hotIds.add(p.id);
-            }
-        }
-
-        const products = rawProducts.map(p => ({
-            ...p,
-            total_sold: Number(p.total_sold || 0),
-            badge: hotIds.has(p.id) ? 'HOT' : (newIds.has(p.id) ? 'NEW' : null)
-        }));
-
+        const products = await queryProductsCatalog(includeInactive);
         res.json({ success: true, products });
     } catch (error) {
         sendServerError(res, error, 'List products failed');
@@ -1487,17 +1707,41 @@ app.get('/api/products/:id', async (req, res) => {
     const productId = integerInRange(req.params.id, 1, Number.MAX_SAFE_INTEGER);
     if (!productId) return res.status(400).json({ success: false, message: 'หมายเลขสินค้าไม่ถูกต้อง' });
     try {
+        const cachedList = getCachedValue('products:public');
+        if (cachedList) {
+            const found = cachedList.find(p => p.id === productId);
+            if (found) return res.json({ success: true, product: found });
+        }
+        const singleCacheKey = `products:item:${productId}`;
+        const cachedItem = getCachedValue(singleCacheKey);
+        if (cachedItem) return res.json({ success: true, product: cachedItem });
+
         const [rows] = await dbPool.query(`
             SELECT p.*,
-                   COALESCE(ROUND(AVG(r.rating), 1), 0) AS avg_rating,
-                   COUNT(r.id) AS review_count
+                   CASE
+                       WHEN (COALESCE(rid.cnt, 0) + COALESCE(rname.cnt, 0)) > 0
+                       THEN ROUND((COALESCE(rid.rating_sum, 0) + COALESCE(rname.rating_sum, 0)) / (COALESCE(rid.cnt, 0) + COALESCE(rname.cnt, 0)), 1)
+                       ELSE 0
+                   END AS avg_rating,
+                   (COALESCE(rid.cnt, 0) + COALESCE(rname.cnt, 0)) AS review_count
             FROM products p
-            LEFT JOIN reviews r ON r.product_id = p.id OR (r.product_id IS NULL AND r.product_name = p.name)
+            LEFT JOIN (
+                SELECT product_id, COUNT(*) AS cnt, SUM(rating) AS rating_sum
+                FROM reviews
+                WHERE product_id = ?
+                GROUP BY product_id
+            ) rid ON rid.product_id = p.id
+            LEFT JOIN (
+                SELECT product_name, COUNT(*) AS cnt, SUM(rating) AS rating_sum
+                FROM reviews
+                WHERE product_id IS NULL
+                GROUP BY product_name
+            ) rname ON rname.product_name = p.name
             WHERE p.id = ? AND p.is_active = 1
-            GROUP BY p.id
             LIMIT 1
-        `, [productId]);
+        `, [productId, productId]);
         if (!rows.length) return res.status(404).json({ success: false, message: 'ไม่พบสินค้านี้ในระบบ' });
+        setCachedValue(singleCacheKey, rows[0], 60000);
         res.json({ success: true, product: rows[0] });
     } catch (error) {
         sendServerError(res, error, 'Get product failed');
@@ -1507,7 +1751,11 @@ app.get('/api/products/:id', async (req, res) => {
 // 3.2 Lenses & Lens Index Catalog
 app.get('/api/lenses', async (_req, res) => {
     try {
-        const [lenses] = await dbPool.query('SELECT * FROM lenses ORDER BY id ASC');
+        let lenses = getCachedValue('lenses:all');
+        if (!lenses) {
+            const [rows] = await dbPool.query('SELECT * FROM lenses ORDER BY id ASC');
+            lenses = setCachedValue('lenses:all', rows, 300000);
+        }
         res.json({
             success: true,
             lenses,
@@ -1612,6 +1860,7 @@ app.post('/api/products', requireAdmin, requireCsrf, async (req, res) => {
 
             await conn.commit();
             conn.release();
+            invalidateStoreCache('products');
             res.json({ success: true, productId, message: 'เพิ่มสินค้าสำเร็จ' });
         } catch (dbErr) {
             await conn.rollback();
@@ -1643,6 +1892,7 @@ app.delete('/api/products/:id', requireAdmin, requireCsrf, async (req, res) => {
         const [orderRefs] = await dbPool.query('SELECT id FROM order_items WHERE product_id = ? LIMIT 1', [productId]);
         if (orderRefs.length > 0) {
             await dbPool.query('UPDATE products SET is_active = 0, stock = 0 WHERE id = ?', [productId]);
+            invalidateStoreCache('products');
             return res.json({ success: true, softDeleted: true, message: 'ซ่อนสินค้าออกจากหน้าร้านเรียบร้อยแล้ว (เก็บประวัติคำสั่งซื้อเดิมไว้)' });
         }
 
@@ -1671,6 +1921,7 @@ app.delete('/api/products/:id', requireAdmin, requireCsrf, async (req, res) => {
             }
         }
         await dbPool.query('DELETE FROM products WHERE id = ?', [productId]);
+        invalidateStoreCache('products');
         res.json({ success: true, softDeleted: false, message: 'ลบสินค้าสำเร็จ' });
     } catch (error) {
         sendServerError(res, error, 'Delete product failed');
@@ -1755,6 +2006,7 @@ app.put('/api/products/:id', requireAdmin, requireCsrf, async (req, res) => {
         }
 
         await conn.commit();
+        invalidateStoreCache('products');
         if (oldModelToDelete) {
             deleteFileFromDb(oldModelToDelete).catch(() => {});
             try {
@@ -1859,14 +2111,18 @@ function computeCouponDiscount(coupon, subtotal) {
 // 7.4 Coupons: Public list of active claimable promo codes
 app.get('/api/coupons', async (_req, res) => {
     try {
-        const [coupons] = await dbPool.query(`
-            SELECT id, code, discount_type, discount_value, min_order_amount, max_uses, used_count, expires_at
-            FROM coupons
-            WHERE is_active = 1
-              AND (expires_at IS NULL OR expires_at > NOW())
-              AND (max_uses IS NULL OR used_count < max_uses)
-            ORDER BY discount_value DESC, id ASC
-        `);
+        let coupons = getCachedValue('coupons:public');
+        if (!coupons) {
+            const [rows] = await dbPool.query(`
+                SELECT id, code, discount_type, discount_value, min_order_amount, max_uses, used_count, expires_at
+                FROM coupons
+                WHERE is_active = 1
+                  AND (expires_at IS NULL OR expires_at > NOW())
+                  AND (max_uses IS NULL OR used_count < max_uses)
+                ORDER BY discount_value DESC, id ASC
+            `);
+            coupons = setCachedValue('coupons:public', rows, 60000);
+        }
         res.json({ success: true, coupons });
     } catch (error) {
         sendServerError(res, error, 'List public coupons failed');
@@ -1932,6 +2188,7 @@ app.post('/api/admin/coupons', requireAdmin, requireCsrf, async (req, res) => {
             'INSERT INTO coupons (code, discount_type, discount_value, min_order_amount, max_uses, expires_at, is_active) VALUES (?, ?, ?, ?, ?, ?, 1)',
             [code, discountType, discountValue, minOrder, maxUses, expiresAt]
         );
+        invalidateStoreCache('coupons');
         res.json({ success: true, message: `สร้างโค้ดส่วนลด ${code} สำเร็จ` });
     } catch (error) {
         if (error.code === 'ER_DUP_ENTRY') {
@@ -1947,6 +2204,7 @@ app.put('/api/admin/coupons/:id', requireAdmin, requireCsrf, async (req, res) =>
     const isActive = req.body.is_active ? 1 : 0;
     try {
         await dbPool.query('UPDATE coupons SET is_active = ? WHERE id = ?', [isActive, couponId]);
+        invalidateStoreCache('coupons');
         res.json({ success: true, message: isActive ? 'เปิดใช้งานคูปองแล้ว' : 'ปิดใช้งานคูปองแล้ว' });
     } catch (error) {
         sendServerError(res, error, 'Toggle coupon failed');
@@ -1958,6 +2216,7 @@ app.delete('/api/admin/coupons/:id', requireAdmin, requireCsrf, async (req, res)
     if (!couponId) return res.status(400).json({ success: false, message: 'รหัสคูปองไม่ถูกต้อง' });
     try {
         await dbPool.query('DELETE FROM coupons WHERE id = ?', [couponId]);
+        invalidateStoreCache('coupons');
         res.json({ success: true, message: 'ลบคูปองสำเร็จ' });
     } catch (error) {
         sendServerError(res, error, 'Delete coupon failed');
@@ -2137,6 +2396,7 @@ app.post('/api/orders', requireAuth, requireCsrf, async (req, res) => {
         }
 
         await conn.commit();
+        invalidateStoreCache('products', 'coupons');
         res.json({
             success: true,
             orderId,
@@ -2184,6 +2444,7 @@ app.post('/api/orders/:id/cancel', requireAuth, requireCsrf, async (req, res) =>
         }
         await conn.query("UPDATE orders SET status = 'cancelled' WHERE id = ?", [orderId]);
         await conn.commit();
+        invalidateStoreCache('products');
         res.json({ success: true, message: 'ยกเลิกคำสั่งซื้อและคืนสต็อกเรียบร้อยแล้ว' });
     } catch (error) {
         if (conn) await conn.rollback();
@@ -2279,6 +2540,7 @@ app.put('/api/admin/orders/:id', requireAdmin, requireCsrf, async (req, res) => 
             [status, trackingNumber, orderId]
         );
         await conn.commit();
+        invalidateStoreCache('products');
         res.json({ success: true, message: 'อัปเดตสถานะออเดอร์สำเร็จ' });
     } catch (error) {
         if (conn) await conn.rollback();
@@ -2321,6 +2583,7 @@ app.delete('/api/admin/orders/:id', requireAdmin, requireCsrf, async (req, res) 
         await conn.query('DELETE FROM orders WHERE id = ?', [orderId]);
 
         await conn.commit();
+        invalidateStoreCache('products');
 
         if (slipImage) {
             const safeName = path.basename(slipImage);
@@ -2656,20 +2919,37 @@ app.post('/api/admin/save-generated-image', requireAdmin, requireCsrf, async (re
     }
 });
 
+const LIGHTWEIGHT_REVIEWS_SELECT = `
+    SELECT id, user_id, product_id, user_name, rating, comment, product_name, verified_purchase, created_at,
+           CASE
+               WHEN avatar_url IS NULL OR avatar_url = '' THEN NULL
+               WHEN avatar_url LIKE 'data:%' AND user_id IS NOT NULL THEN CONCAT('/api/users/', user_id, '/avatar?v=', LENGTH(avatar_url))
+               WHEN avatar_url LIKE 'data:%' THEN CONCAT('/api/reviews/', id, '/avatar?v=', LENGTH(avatar_url))
+               ELSE avatar_url
+           END AS avatar_url
+    FROM reviews
+`;
+
 // 15. Reviews API: Get reviews (all or filtered by product_id / product_name)
 app.get('/api/reviews', async (req, res) => {
     try {
         const productId = req.query.product_id ? integerInRange(req.query.product_id, 1, Number.MAX_SAFE_INTEGER) : null;
+        const cacheKey = productId ? `reviews:product:${productId}` : 'reviews:all';
+        const cached = getCachedValue(cacheKey);
+        if (cached) return res.json({ success: true, reviews: cached });
+
         if (productId) {
             const [prodRows] = await dbPool.query('SELECT name FROM products WHERE id = ? LIMIT 1', [productId]);
             const prodName = prodRows.length ? prodRows[0].name : '';
             const [reviews] = await dbPool.query(
-                'SELECT * FROM reviews WHERE product_id = ? OR (product_id IS NULL AND product_name = ?) ORDER BY created_at DESC',
+                `${LIGHTWEIGHT_REVIEWS_SELECT} WHERE product_id = ? OR (product_id IS NULL AND product_name = ?) ORDER BY created_at DESC`,
                 [productId, prodName]
             );
+            setCachedValue(cacheKey, reviews, 60000);
             return res.json({ success: true, reviews });
         }
-        const [reviews] = await dbPool.query('SELECT * FROM reviews ORDER BY created_at DESC');
+        const [reviews] = await dbPool.query(`${LIGHTWEIGHT_REVIEWS_SELECT} ORDER BY created_at DESC LIMIT 100`);
+        setCachedValue(cacheKey, reviews, 60000);
         res.json({ success: true, reviews });
     } catch (error) {
         sendServerError(res, error, 'List reviews failed');
@@ -2708,6 +2988,7 @@ app.post('/api/reviews', requireAuth, requireCsrf, async (req, res) => {
             'INSERT INTO reviews (user_id, product_id, user_name, rating, comment, product_name, avatar_url, verified_purchase) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
             [req.user.id, productId, `คุณ ${req.user.name}`, rating, comment, productName, req.user.avatar_url || null, verifiedPurchase]
         );
+        invalidateStoreCache('reviews', 'products');
         res.json({ success: true, verified_purchase: verifiedPurchase === 1, message: 'บันทึกรีวิวสำเร็จ' });
     } catch (error) {
         sendServerError(res, error, 'Create review failed');
@@ -2720,6 +3001,7 @@ app.delete('/api/reviews/:id', requireAdmin, requireCsrf, async (req, res) => {
     if (!reviewId) return res.status(400).json({ success: false, message: 'หมายเลขรีวิวไม่ถูกต้อง' });
     try {
         await dbPool.query('DELETE FROM reviews WHERE id = ?', [reviewId]);
+        invalidateStoreCache('reviews', 'products', 'avatars');
         res.json({ success: true, message: 'ลบรีวิวสำเร็จ' });
     } catch (error) {
         sendServerError(res, error, 'Delete review failed');
@@ -2734,19 +3016,45 @@ app.use((error, _req, res, _next) => {
     sendServerError(res, error, 'Unhandled request error');
 });
 
-// Start initialization and server. Tests can skip external database initialization.
+async function prewarmStoreCache() {
+    if (IS_TEST_RUNNER || !isDbInitialized) return;
+    const t0 = Date.now();
+    // Warm up public catalog sequentially in pairs matching connectionLimit=2 so the first visitor gets <5ms RAM responses
+    await Promise.all([
+        queryProductsCatalog(false),
+        dbPool.query('SELECT * FROM lenses ORDER BY id ASC').then(([rows]) => setCachedValue('lenses:all', rows, 300000))
+    ]);
+    await Promise.all([
+        dbPool.query(`
+            SELECT id, code, discount_type, discount_value, min_order_amount, max_uses, used_count, expires_at
+            FROM coupons
+            WHERE is_active = 1
+              AND (expires_at IS NULL OR expires_at > NOW())
+              AND (max_uses IS NULL OR used_count < max_uses)
+            ORDER BY discount_value DESC, id ASC
+        `).then(([rows]) => setCachedValue('coupons:public', rows, 60000)),
+        dbPool.query(`${LIGHTWEIGHT_REVIEWS_SELECT} ORDER BY created_at DESC LIMIT 100`).then(([rows]) => setCachedValue('reviews:all', rows, 60000))
+    ]);
+    console.log(`Storefront RAM cache pre-warmed in ${Date.now() - t0}ms`);
+}
+
+// Start HTTP server immediately (non-blocking port bind for instant Render readiness & static HTML serving)
+// while database connection & fast-boot schema verification run in parallel.
 const initialization = process.env.SKIP_DB_INIT === '1' ? Promise.resolve() : initDB();
-initialization.then(() => {
-    if (require.main === module) {
-        app.listen(PORT, () => {
-            console.log(`Server is running at http://localhost:${PORT}`);
-        });
-    }
-});
+if (require.main === module) {
+    app.listen(PORT, () => {
+        console.log(`Server is listening immediately at http://localhost:${PORT}`);
+    });
+    initialization.then(() => {
+        if (isDbInitialized) {
+            prewarmStoreCache().catch(err => console.warn('Cache pre-warm warning:', err.message));
+        }
+    });
+}
 
 module.exports = app;
 module.exports.initialization = initialization;
-module.exports._test = { requireAuth, requireAdmin, requireCsrf, requireTrustedOrigin, publicUser, dbPool, sendResetOtpEmail, getEmailTransporter };
+module.exports._test = { requireAuth, requireAdmin, requireCsrf, requireTrustedOrigin, publicUser, dbPool, sendResetOtpEmail, getEmailTransporter, invalidateStoreCache };
 
 // Graceful shutdown for Serverless environments (e.g. Vercel)
 // This ensures that when Vercel tears down the instance (especially on new deployments),

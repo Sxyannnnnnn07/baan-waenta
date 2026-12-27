@@ -1368,11 +1368,15 @@ async function fetchReviewsList() {
                 let stars = '';
                 for (let i = 0; i < rev.rating; i++) stars += '⭐';
 
-                const avatarSrc = rev.avatar_url && rev.avatar_url.startsWith('data:image/')
+                const avatarSrc = rev.avatar_url && (
+                    rev.avatar_url.startsWith('data:image/') ||
+                    rev.avatar_url.startsWith('/api/') ||
+                    rev.avatar_url.startsWith('/uploads/') ||
+                    rev.avatar_url.startsWith('/assets/') ||
+                    rev.avatar_url.startsWith('https://')
+                )
                     ? rev.avatar_url
-                    : (rev.avatar_url && (rev.avatar_url.startsWith('/uploads/') || rev.avatar_url.startsWith('/assets/'))
-                        ? rev.avatar_url
-                        : '/assets/logo-192.png');
+                    : '/assets/logo-192.png';
 
                 const dateObj = new Date(rev.created_at);
                 const dateStr = dateObj.toLocaleDateString('th-TH', { year: 'numeric', month: 'short', day: 'numeric' });

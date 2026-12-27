@@ -68,7 +68,9 @@ document.addEventListener('DOMContentLoaded', () => {
     updateCartUI();
     updateWishlistBadge();
     checkLoginStatus();
-    fetchProducts();
+    if (document.getElementById('products-list') || document.getElementById('review-product')) {
+        fetchProducts();
+    }
     initSlideshow();
     initScrollEffects();
     initPasswordStrengthListener();
@@ -166,32 +168,99 @@ async function checkLoginStatus() {
     }
 }
 
-// 2. Fetch and Render Products
+const CATALOG_CACHE_KEY = 'baan_waenta_catalog_cache_v1';
+const CATALOG_CACHE_MAX_AGE_MS = 5 * 60 * 1000;
+
+function normalizeCatalogProducts(rawList) {
+    return (rawList || []).map(p => {
+        const copy = { ...p };
+        if (copy.name && (copy.name.includes('Prada') || copy.brand === 'Prada' || copy.id === 23)) {
+            copy.image_url = '/assets/prada_front.jpg';
+            copy.tryon_image_url = '/assets/prada_front.jpg';
+        }
+        return copy;
+    });
+}
+
+function readCachedCatalog() {
+    try {
+        const raw = sessionStorage.getItem(CATALOG_CACHE_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (!parsed || !Array.isArray(parsed.products) || Date.now() - Number(parsed.ts || 0) > CATALOG_CACHE_MAX_AGE_MS) {
+            return null;
+        }
+        return parsed.products;
+    } catch (_) {
+        return null;
+    }
+}
+
+function writeCachedCatalog(products) {
+    try {
+        sessionStorage.setItem(CATALOG_CACHE_KEY, JSON.stringify({ ts: Date.now(), products }));
+    } catch (_) {}
+}
+
+async function getSharedProductsCatalog(forceRefresh = false) {
+    if (!forceRefresh && window.__bwProductsPromise) {
+        return window.__bwProductsPromise;
+    }
+    window.__bwProductsPromise = (async () => {
+        try {
+            let response;
+            try {
+                response = await apiFetch('/api/products');
+            } catch (firstErr) {
+                // Retry once after 1.2s in case Render free instance is finishing cold wake-up
+                await new Promise(resolve => setTimeout(resolve, 1200));
+                response = await apiFetch('/api/products');
+            }
+            const data = await response.json();
+            if (data && data.success && Array.isArray(data.products)) {
+                const normalized = normalizeCatalogProducts(data.products);
+                writeCachedCatalog(normalized);
+                return { success: true, products: normalized };
+            }
+            return { success: false, error: data?.message || data?.error || 'Load failed' };
+        } finally {
+            window.__bwProductsPromise = null;
+        }
+    })();
+    return window.__bwProductsPromise;
+}
+window.getSharedProductsCatalog = getSharedProductsCatalog;
+window.readCachedCatalog = readCachedCatalog;
+
+// 2. Fetch and Render Products (Stale-While-Revalidate for 0ms repeat navigation + background refresh)
 async function fetchProducts() {
     const productsList = document.getElementById('products-list');
+    const cached = readCachedCatalog();
+    if (cached && cached.length > 0) {
+        allProducts = cached;
+        if (productsList) renderProducts(allProducts);
+        populateReviewProductSelect();
+        renderCompareTray();
+        updateWishlistBadge();
+    }
+
     try {
-        const response = await apiFetch('/api/products');
-        const data = await response.json();
-        
+        const data = await getSharedProductsCatalog();
         if (data.success) {
-            allProducts = (data.products || []).map(p => {
-                if (p.name && (p.name.includes('Prada') || p.brand === 'Prada' || p.id === 23)) {
-                    p.image_url = '/assets/prada_front.jpg';
-                    p.tryon_image_url = '/assets/prada_front.jpg';
-                }
-                return p;
-            });
-            renderProducts(allProducts);
+            allProducts = data.products;
+            if (productsList) renderProducts(allProducts);
             populateReviewProductSelect();
             renderCompareTray();
             updateWishlistBadge();
-        } else {
+        } else if (!cached && productsList) {
             console.error('Backend error:', data.error);
             productsList.innerHTML = `<div style="grid-column: 1/-1; text-align: center; color: red;">เกิดข้อผิดพลาดในการโหลดสินค้า</div>`;
         }
     } catch (error) {
         console.error('Fetch error:', error);
-        productsList.innerHTML = `<div style="grid-column: 1/-1; text-align: center; color: red;">ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้</div>`;
+        if (!cached && productsList) {
+            productsList.innerHTML = `<div style="grid-column: 1/-1; text-align: center; color: red;">ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ กรุณารีเฟรชหน้าเว็บอีกครั้ง</div>`;
+        }
     }
 }
 
