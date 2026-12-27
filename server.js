@@ -931,8 +931,35 @@ async function sendResetOtpEmail(toEmail, otp) {
     `;
 
     const sender = parseFromAddress();
+    const webhookUrl = !isRealEmailDisabled() ? (process.env.MAIL_WEBHOOK_URL || '').trim() : '';
+    const webhookSecret = (process.env.MAIL_WEBHOOK_SECRET || '').trim();
     const brevoKey = !isRealEmailDisabled() ? (process.env.BREVO_API_KEY || '').trim() : '';
     const resendKey = !isRealEmailDisabled() ? (process.env.RESEND_API_KEY || '').trim() : '';
+
+    // 0. Google Apps Script / Custom HTTPS Mail Webhook (Port 443 — Free Gmail, zero SMS verification, 100% Render-safe)
+    if (webhookUrl) {
+        const res = await fetch(webhookUrl, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            redirect: 'follow',
+            body: JSON.stringify({
+                secret: webhookSecret,
+                to: toEmail,
+                subject,
+                text: textContent,
+                html: htmlContent,
+                fromName: sender.name || 'บ้านแว่นตา (Baan Waenta)'
+            }),
+            signal: AbortSignal.timeout(15000)
+        });
+        const rawText = await res.text().catch(() => '');
+        let parsed = null;
+        try { parsed = JSON.parse(rawText); } catch (_) {}
+        if (!res.ok || (parsed && parsed.ok === false)) {
+            throw new Error(`Mail Webhook error (${res.status}): ${(parsed?.error || rawText).slice(0, 200)}`);
+        }
+        return { delivered: true, provider: 'webhook', devFallback: false };
+    }
 
     // 1. Brevo Transactional Email HTTPS API (Port 443 — 100% reliable on Render Free Tier)
     if (brevoKey && sender.email) {
