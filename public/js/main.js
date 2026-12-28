@@ -61,13 +61,41 @@ function escapeHtml(value) {
     })[character]);
 }
 
+function syncNavbarHeightOffset() {
+    const navbar = document.querySelector('.navbar');
+    if (!navbar) return;
+    const applyHeight = () => {
+        const h = Math.ceil(navbar.getBoundingClientRect().height);
+        if (h > 0) {
+            document.documentElement.style.setProperty('--navbar-height', `${h}px`);
+        }
+    };
+    applyHeight();
+    if (typeof ResizeObserver !== 'undefined') {
+        const ro = new ResizeObserver(applyHeight);
+        ro.observe(navbar);
+    } else {
+        window.addEventListener('resize', applyHeight);
+    }
+}
+window.syncNavbarHeightOffset = syncNavbarHeightOffset;
+
 // Initialize on Page Load
 document.addEventListener('DOMContentLoaded', () => {
     initTheme();
+    syncNavbarHeightOffset();
     initCustomSelects();
     updateCartUI();
     updateWishlistBadge();
-    checkLoginStatus();
+    checkLoginStatus().finally(() => {
+        if (typeof syncNavbarHeightOffset === 'function') {
+            const navbar = document.querySelector('.navbar');
+            if (navbar) {
+                const h = Math.ceil(navbar.getBoundingClientRect().height);
+                if (h > 0) document.documentElement.style.setProperty('--navbar-height', `${h}px`);
+            }
+        }
+    });
     if (document.getElementById('products-list') || document.getElementById('review-product')) {
         fetchProducts();
     }
@@ -142,10 +170,16 @@ async function checkLoginStatus() {
         // Show Admin Nav if user is admin
         if (currentUser.role === 'admin') {
             if (adminNav) adminNav.style.display = 'block';
-            if (mobileAdminNav) mobileAdminNav.style.display = 'inline-flex';
+            if (mobileAdminNav) {
+                mobileAdminNav.style.display = 'inline-flex';
+                mobileAdminNav.classList.add('is-admin-visible');
+            }
         } else {
             if (adminNav) adminNav.style.display = 'none';
-            if (mobileAdminNav) mobileAdminNav.style.display = 'none';
+            if (mobileAdminNav) {
+                mobileAdminNav.style.display = 'none';
+                mobileAdminNav.classList.remove('is-admin-visible');
+            }
         }
 
         // Toggle review submission UI
@@ -156,7 +190,10 @@ async function checkLoginStatus() {
     } else {
         currentUser = null;
         if (adminNav) adminNav.style.display = 'none';
-        if (mobileAdminNav) mobileAdminNav.style.display = 'none';
+        if (mobileAdminNav) {
+            mobileAdminNav.style.display = 'none';
+            mobileAdminNav.classList.remove('is-admin-visible');
+        }
         if (ordersHistoryBtn) ordersHistoryBtn.style.display = 'none';
         if (authStatusDiv) authStatusDiv.innerHTML = `<a href="/login.html" class="btn btn-primary" style="text-decoration: none; display: inline-flex; align-items: center; gap: 0.3rem;"><ion-icon name="log-in-outline"></ion-icon> เข้าสู่ระบบ</a>`;
 
@@ -1451,7 +1488,7 @@ function openCartModal() {
             : '';
 
         row.innerHTML = `
-            <div style="width: 68px; height: 50px; background-color: var(--bg-primary); border-radius: 8px; padding: 0.2rem; display: flex; align-items: center; justify-content: center; overflow: hidden; flex-shrink: 0;">
+            <div style="width: 68px; height: 50px; background-color: #ffffff; border: 1px solid var(--border-color); border-radius: 8px; padding: 0.2rem; display: flex; align-items: center; justify-content: center; overflow: hidden; flex-shrink: 0;">
                 <img src="${escapeHtml(item.image_url || '/assets/round.svg')}" alt="${escapeHtml(item.name)}" style="max-width: 100%; max-height: 100%; object-fit: contain;">
             </div>
             <div style="flex: 1; min-width: 0;">

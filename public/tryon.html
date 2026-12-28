@@ -527,8 +527,9 @@
                 </button>
                 <div class="mobile-cat-dropdown-menu" id="mobile-cat-dropdown-menu">
                     <a href="/"><ion-icon name="home-outline"></ion-icon> หน้าแรก</a>
-                    <a href="/#catalog" onclick="closeMobileCategoryMenu()"><ion-icon name="grid-outline"></ion-icon> รายการแว่นตาทั้งหมด</a>
                     <a href="/tryon.html" onclick="closeMobileCategoryMenu()"><ion-icon name="sparkles-outline"></ion-icon> AI วิเคราะห์รูปหน้า & วัด PD</a>
+                    <a href="/coupons.html"><ion-icon name="pricetag-outline"></ion-icon> เก็บโค้ดส่วนลด</a>
+                    <a href="/#catalog" onclick="closeMobileCategoryMenu()"><ion-icon name="grid-outline"></ion-icon> รายการแว่นตาทั้งหมด</a>
                 </div>
             </div>
             <a href="/admin.html" class="btn btn-outline mobile-admin-nav-link" id="mobile-admin-nav" style="display: none;">
@@ -694,6 +695,19 @@
     </footer>
 
     <script src="/js/toast.js"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const nav = document.querySelector('.navbar');
+            if (nav) {
+                const syncH = () => {
+                    const h = Math.ceil(nav.getBoundingClientRect().height);
+                    if (h > 0) document.documentElement.style.setProperty('--navbar-height', `${h}px`);
+                };
+                syncH();
+                if (typeof ResizeObserver !== 'undefined') new ResizeObserver(syncH).observe(nav);
+            }
+        });
+    </script>
     <script src="/js/tryon.js?v=ai_face_studio_v2"></script>
 </body>
 </html>

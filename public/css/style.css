@@ -51,11 +51,16 @@ body, .navbar, .product-card, .modal-content, .filters-container, .dashboard-pan
     transition: background-color 0.4s ease, color 0.4s ease, border-color 0.4s ease, box-shadow 0.4s ease;
 }
 
-/* Product images background made white for high-contrast visibility */
+/* Product images background made white across PC, iPad & Mobile for seamless blending */
+.product-image-container,
 [data-theme="dark"] .product-image-container,
+.gallery-main-viewport,
+.gallery-thumb-item,
+.compare-thumb-pill img,
+.compare-table img,
 [data-theme="dark"] #tryon-products-list > div > div:first-child,
-[data-theme="dark"] #cart-items-list > div > div:first-child,
-[data-theme="dark"] .order-item-img-wrapper {
+#cart-items-list > div > div:first-child,
+.order-item-img-wrapper {
     background-color: #ffffff !important;
 }
 
@@ -414,7 +419,7 @@ a {
     align-items: center;
     justify-content: center;
     margin-bottom: 1.5rem;
-    background-color: var(--bg-primary);
+    background-color: #ffffff;
     border-radius: 12px;
     padding: 1rem;
 }
@@ -3366,13 +3371,13 @@ button[style*="#e53e3e"],
     position: relative;
     width: 100%;
     height: 540px;
-    background: transparent;
-    border: none;
+    background: #ffffff;
+    border: 1px solid var(--border-color);
     display: flex;
     align-items: center;
     justify-content: center;
     overflow: hidden;
-    border-radius: 0px;
+    border-radius: 18px;
 }
 
 .gallery-main-img {
@@ -5571,4 +5576,363 @@ body.modal-locked {
     padding: 0.35rem 0.55rem !important;
     font-size: 0.74rem !important;
     white-space: nowrap;
+}
+
+
+/* ==========================================
+   MOBILE NAVBAR, HERO LOGO CLEARANCE & CATALOG UX POLISH
+   ========================================== */
+@media (max-width: 768px) {
+    /* 1. Sleek 2-Row Mobile Navbar (Prevents 3-row wrapping & logo overlap) */
+    .navbar {
+        padding: 0.48rem 0.75rem 0.42rem !important;
+        gap: 0.3rem 0.35rem !important;
+        flex-wrap: wrap !important;
+        justify-content: space-between !important;
+        align-items: center !important;
+    }
+
+    .navbar .logo {
+        font-size: 1.06rem !important;
+        line-height: 1.2 !important;
+        letter-spacing: -0.01em !important;
+    }
+
+    .navbar .nav-buttons {
+        gap: 0.28rem !important;
+        margin-left: auto !important;
+        flex-wrap: nowrap !important;
+    }
+
+    /* Compact Wishlist button matching Cart icon+badge pill (♡ 0 instead of ♡ ( 0 )) */
+    #wishlist-nav-btn {
+        font-size: 0 !important;
+        padding: 0.34rem 0.5rem !important;
+        gap: 0.22rem !important;
+        min-height: 32px !important;
+    }
+
+    #wishlist-nav-btn .hide-sm-label {
+        display: none !important;
+    }
+
+    #wishlist-nav-btn ion-icon {
+        font-size: 1.05rem !important;
+        margin: 0 !important;
+    }
+
+    #wishlist-nav-btn #wishlist-count {
+        font-size: 0.78rem !important;
+        font-weight: 700 !important;
+        display: inline-block !important;
+    }
+
+    #cart-btn {
+        font-size: 0 !important;
+        padding: 0.34rem 0.5rem !important;
+        gap: 0.22rem !important;
+        min-height: 32px !important;
+    }
+
+    #cart-btn ion-icon {
+        font-size: 1.05rem !important;
+        margin: 0 !important;
+    }
+
+    #cart-btn span {
+        font-size: 0.78rem !important;
+        font-weight: 700 !important;
+    }
+
+    #orders-history-btn {
+        font-size: 0 !important;
+        padding: 0.34rem 0.48rem !important;
+        min-height: 32px !important;
+    }
+
+    #orders-history-btn ion-icon {
+        font-size: 1.05rem !important;
+    }
+
+    #auth-status .btn {
+        padding: 0.34rem 0.62rem !important;
+        font-size: 0.74rem !important;
+        min-height: 32px !important;
+        gap: 0.22rem !important;
+    }
+
+    /* Prevent .mobile-nav-bar .btn !important rule from showing Admin button to guests/customers */
+    #mobile-admin-nav:not(.is-admin-visible) {
+        display: none !important;
+    }
+
+    /* Keep theme toggle visible on standalone pages without .mobile-nav-bar (e.g. coupons.html, admin.html) */
+    .navbar:not(:has(.mobile-nav-bar)) #theme-toggle-btn {
+        display: inline-flex !important;
+        width: 34px !important;
+        height: 34px !important;
+        min-width: 34px !important;
+    }
+
+    /* Row 2: Clean symmetrical mobile action strip */
+    .mobile-nav-bar {
+        display: flex !important;
+        width: 100% !important;
+        order: 3 !important;
+        align-items: center !important;
+        justify-content: flex-start !important;
+        gap: 0.45rem !important;
+        padding: 0.42rem 0 0.1rem 0 !important;
+        margin-top: 0.2rem !important;
+        border-top: 1px solid var(--border-color) !important;
+    }
+
+    .mobile-nav-bar .btn {
+        padding: 0.34rem 0.72rem !important;
+        font-size: 0.78rem !important;
+        min-height: 32px !important;
+    }
+
+    .mobile-cat-dropdown-menu {
+        z-index: 3000 !important;
+        min-width: 225px !important;
+        border-radius: 15px !important;
+        padding: 0.45rem !important;
+        box-shadow: 0 16px 38px rgba(0, 0, 0, 0.28) !important;
+    }
+
+    [data-theme="dark"] .mobile-cat-dropdown-menu {
+        background: #181a20 !important;
+        border-color: rgba(255, 255, 255, 0.14) !important;
+        box-shadow: 0 18px 42px rgba(0, 0, 0, 0.65) !important;
+    }
+
+    /* 2. Dynamic Navbar Clearance across ALL pages (Zero logo/header overlap guaranteed) */
+    .hero {
+        padding: calc(var(--navbar-height, 114px) + 28px) 1.25rem 36px 1.25rem !important;
+    }
+
+    .hero-logo-container {
+        margin-top: 0.25rem !important;
+        margin-bottom: 1.25rem !important;
+    }
+
+    .hero-logo-img {
+        max-width: 175px !important;
+    }
+
+    .product-page-main {
+        padding: calc(var(--navbar-height, 114px) + 12px) 1rem 3rem 1rem !important;
+    }
+
+    .product-page-top-nav {
+        top: var(--navbar-height, 104px) !important;
+    }
+
+    .voucher-page,
+    .ai-studio-page {
+        padding-top: calc(var(--navbar-height, 114px) + 20px) !important;
+    }
+
+    .admin-container {
+        margin-top: calc(var(--navbar-height, 76px) + 18px) !important;
+        padding: 0 1rem !important;
+    }
+
+    /* 3. Mobile Catalog Filter Card Clean Layout */
+    .filters-container {
+        padding: 1.1rem 1rem !important;
+        gap: 0.85rem !important;
+    }
+
+    .filters-top-row {
+        flex-direction: column !important;
+        align-items: stretch !important;
+        gap: 0.75rem !important;
+    }
+
+    .category-filter-group {
+        display: grid !important;
+        grid-template-columns: repeat(3, 1fr) !important;
+        gap: 0.4rem !important;
+        width: 100% !important;
+    }
+
+    .category-filter-group .filter-btn {
+        width: 100% !important;
+        justify-content: center !important;
+        padding: 0.45rem 0.35rem !important;
+        font-size: 0.76rem !important;
+        white-space: nowrap !important;
+    }
+
+    .catalog-search-box {
+        max-width: 100% !important;
+        width: 100% !important;
+    }
+
+    .filters-bottom-row {
+        flex-direction: column !important;
+        align-items: stretch !important;
+        gap: 0.75rem !important;
+    }
+
+    .shape-filter-wrap {
+        flex-direction: column !important;
+        align-items: flex-start !important;
+        gap: 0.45rem !important;
+        width: 100% !important;
+    }
+
+    .shape-filter-group {
+        display: flex !important;
+        flex-wrap: nowrap !important;
+        justify-content: flex-start !important;
+        overflow-x: auto !important;
+        width: 100% !important;
+        padding-bottom: 4px !important;
+        gap: 0.4rem !important;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+    }
+
+    .shape-filter-group::-webkit-scrollbar {
+        display: none;
+    }
+
+    .shape-filter-group .filter-btn {
+        flex-shrink: 0 !important;
+        white-space: nowrap !important;
+    }
+
+    .catalog-sort-row {
+        display: grid !important;
+        grid-template-columns: 1fr 1fr !important;
+        gap: 0.5rem !important;
+        width: 100% !important;
+    }
+
+    .catalog-sort-row .bw-select-wrap,
+    .catalog-sort-row .bw-select-trigger,
+    .catalog-sort-row .catalog-select {
+        width: 100% !important;
+        min-width: 0 !important;
+    }
+
+    .catalog-sort-row .bw-select-trigger {
+        padding: 0.46rem 0.7rem !important;
+        font-size: 0.76rem !important;
+    }
+
+    .catalog-sort-row .bw-select-label {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+}
+
+@media (max-width: 380px) {
+    .navbar {
+        padding: 0.48rem 0.65rem 0.4rem !important;
+    }
+    .navbar .logo {
+        font-size: 1.05rem !important;
+    }
+    #wishlist-nav-btn,
+    #cart-btn {
+        padding: 0.36rem 0.48rem !important;
+    }
+    #auth-status .btn {
+        padding: 0.36rem 0.58rem !important;
+        font-size: 0.74rem !important;
+    }
+}
+
+/* ==========================================
+   DESKTOP (PC) & IPAD / TABLET UX/UI & SEAMLESS WHITE PRODUCT BOXES
+   ========================================== */
+@media (min-width: 769px) {
+    /* Dynamic clearance below fixed navbar on iPad & Desktop PC */
+    .hero {
+        padding-top: calc(var(--navbar-height, 74px) + 42px) !important;
+    }
+
+    .product-page-main {
+        padding-top: calc(var(--navbar-height, 74px) + 26px) !important;
+    }
+
+    .product-image-container {
+        background-color: #ffffff !important;
+    }
+}
+
+@media (min-width: 769px) and (max-width: 1024px) {
+    /* iPad Portrait & Landscape: Prevent navbar right-edge overflow even when logged in */
+    .navbar {
+        padding: 0 1.15rem !important;
+        gap: 0.6rem !important;
+    }
+
+    .navbar .logo {
+        font-size: 1.2rem !important;
+    }
+
+    .navbar .nav-links {
+        gap: 0.85rem !important;
+    }
+
+    .navbar .nav-links a {
+        font-size: 0.85rem !important;
+    }
+
+    .navbar .nav-buttons {
+        gap: 0.38rem !important;
+    }
+
+    /* Compact action pills on iPad so brand + links + wishlist + orders + cart + profile all fit cleanly */
+    #wishlist-nav-btn {
+        font-size: 0 !important;
+        padding: 0.44rem 0.68rem !important;
+        gap: 0.25rem !important;
+    }
+
+    #wishlist-nav-btn .hide-sm-label {
+        display: none !important;
+    }
+
+    #wishlist-nav-btn ion-icon {
+        font-size: 1.12rem !important;
+    }
+
+    #wishlist-nav-btn #wishlist-count {
+        font-size: 0.82rem !important;
+        font-weight: 700 !important;
+        display: inline-block !important;
+    }
+
+    #orders-history-btn {
+        font-size: 0 !important;
+        padding: 0.44rem 0.62rem !important;
+    }
+
+    #orders-history-btn ion-icon {
+        font-size: 1.12rem !important;
+    }
+
+    #cart-btn {
+        padding: 0.44rem 0.75rem !important;
+        font-size: 0.8rem !important;
+    }
+
+    .user-nav-profile span {
+        max-width: 92px !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+    }
+
+    /* Balanced spacious cards on iPad Portrait (2 cols at 769-900px, 3 cols at 901-1024px) */
+    .products-grid {
+        grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)) !important;
+        gap: 1.35rem !important;
+    }
 }

@@ -146,13 +146,13 @@
         <!-- Multi-Criteria Filters Container -->
         <div class="filters-container" style="display: flex; flex-direction: column; gap: 1rem; margin-bottom: 2.5rem; background-color: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: var(--border-radius); padding: 1.5rem; box-shadow: var(--shadow-sm);" data-aos="fade-up" data-aos-delay="100">
             <!-- Row 1: Category & Search Bar -->
-            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
-                <div class="filter-group" style="display: flex; gap: 0.5rem;">
+            <div class="filters-top-row" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
+                <div class="filter-group category-filter-group" style="display: flex; gap: 0.5rem;">
                     <button class="filter-btn category-filter-btn active" onclick="filterCategory('All', this)">ทั้งหมด</button>
                     <button class="filter-btn category-filter-btn" onclick="filterCategory('Optical', this)">กรอบแว่นสายตา</button>
                     <button class="filter-btn category-filter-btn" onclick="filterCategory('Sunglasses', this)">แว่นตากันแดด</button>
                 </div>
-                <div style="display: flex; align-items: center; gap: 0.5rem; border: 1px solid var(--border-color); border-radius: 30px; padding: 0.4rem 1rem; background-color: var(--bg-primary); max-width: 320px; width: 100%;">
+                <div class="catalog-search-box" style="display: flex; align-items: center; gap: 0.5rem; border: 1px solid var(--border-color); border-radius: 30px; padding: 0.4rem 1rem; background-color: var(--bg-primary); max-width: 320px; width: 100%;">
                     <ion-icon name="search-outline" style="color: var(--text-secondary); font-size: 1.1rem;"></ion-icon>
                     <input type="text" id="search-input" placeholder="ค้นหาชื่อแว่น ทรง ยี่ห้อ..." oninput="handleSearchInput(event)" style="border: none; background: transparent; outline: none; width: 100%; font-size: 0.85rem; font-family: var(--font-body);">
                 </div>
@@ -162,12 +162,12 @@
             <div style="height: 1px; background-color: var(--border-color); width: 100%;"></div>
 
             <!-- Row 2: Frame Shape, Price & Sorting -->
-            <div style="display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap;">
-                <div style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
-                    <span style="font-size: 0.85rem; font-weight: 600; color: var(--text-secondary); display: inline-flex; align-items: center; gap: 0.25rem;">
+            <div class="filters-bottom-row" style="display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap;">
+                <div class="shape-filter-wrap" style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
+                    <span class="shape-filter-label" style="font-size: 0.85rem; font-weight: 600; color: var(--text-secondary); display: inline-flex; align-items: center; gap: 0.25rem;">
                         <ion-icon name="funnel-outline"></ion-icon> รูปทรง:
                     </span>
-                    <div class="filter-group" style="display: flex; gap: 0.45rem; flex-wrap: wrap;">
+                    <div class="filter-group shape-filter-group" style="display: flex; gap: 0.45rem; flex-wrap: wrap;">
                         <button class="filter-btn shape-filter-btn active" style="padding: 0.4rem 0.8rem; font-size: 0.8rem;" onclick="filterShape('All', this)">ทรงทั้งหมด</button>
                         <button class="filter-btn shape-filter-btn" style="padding: 0.4rem 0.8rem; font-size: 0.8rem;" onclick="filterShape('Round', this)">ทรงกลม (Round)</button>
                         <button class="filter-btn shape-filter-btn" style="padding: 0.4rem 0.8rem; font-size: 0.8rem;" onclick="filterShape('Square', this)">ทรงเหลี่ยม (Square)</button>
@@ -175,7 +175,7 @@
                         <button class="filter-btn shape-filter-btn" style="padding: 0.4rem 0.8rem; font-size: 0.8rem;" onclick="filterShape('Oval', this)">ทรงรี (Oval)</button>
                     </div>
                 </div>
-                <div style="display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;">
+                <div class="catalog-sort-row" style="display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;">
                     <select id="price-filter" onchange="handlePriceFilterChange(event)" aria-label="กรองช่วงราคา" class="catalog-select">
                         <option value="all">ทุกช่วงราคา</option>
                         <option value="under1500">ไม่เกิน 1,500 ฿</option>

@@ -295,6 +295,15 @@
 
         document.addEventListener('DOMContentLoaded', async () => {
             initTheme();
+            const nav = document.querySelector('.navbar');
+            if (nav) {
+                const syncH = () => {
+                    const h = Math.ceil(nav.getBoundingClientRect().height);
+                    if (h > 0) document.documentElement.style.setProperty('--navbar-height', `${h}px`);
+                };
+                syncH();
+                if (typeof ResizeObserver !== 'undefined') new ResizeObserver(syncH).observe(nav);
+            }
             try {
                 const res = await fetch('/api/coupons');
                 const data = await res.json();
